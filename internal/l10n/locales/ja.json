@@ -67,6 +67,7 @@
       "no_candidates": "候補作品が見つかりません",
       "all_filtered": "条件を満たす候補がありません（取得 {{.Fetched}} 件、すべて除外）",
       "no_eligible": "利用可能な候補がありません",
+      "image_too_big": "画像が大きすぎます: {{.URL}}",
       "send_failed_count": {
         "other": "送信に失敗しました（{{.Count}} 件失敗）"
       }

@@ -67,6 +67,7 @@
       "no_candidates": "No candidate artworks found",
       "all_filtered": "No eligible candidates ({{.Fetched}} fetched, all filtered out)",
       "no_eligible": "No available candidates",
+      "image_too_big": "Image too large: {{.URL}}",
       "send_failed_count": {
         "one": "Send failed ({{.Count}} item failed)",
         "other": "Send failed ({{.Count}} items failed)"

@@ -546,6 +546,72 @@ func TestEmptyFilteredAndSourceErrorsReplyReasons(t *testing.T) {
 	}
 }
 
+func TestPickPhotoTooBigReportsImageTooLargeWithURL(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	env.src.searchWorks = []model.Artwork{makeArt(77, "風景")}
+	env.msg.photoHook = func(call int, caption string) error {
+		return &telegram.APIError{Code: 400, Description: "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes"}
+	}
+	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景")); err != nil {
+		t.Fatal(err)
+	}
+	got := env.msg.lastMessage()
+	if !strings.Contains(got, "图片过大") || !strings.Contains(got, "https://www.pixiv.net/artworks/77") {
+		t.Fatalf("too-big reply=%q", got)
+	}
+}
+
+type probeDownloader struct {
+	fakeDownloader
+	size int64
+}
+
+func (p *probeDownloader) ContentLength(ctx context.Context, rawURL string) (int64, bool) {
+	return p.size, true
+}
+
+func TestPickSkipsOversizedPhotoBeforeDownload(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	env.svc.dl = &probeDownloader{size: maxPhotoBytes + 1}
+	env.src.searchWorks = []model.Artwork{makeArt(78, "風景")}
+	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景")); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.dl.urls) != 0 {
+		t.Fatalf("oversized photo should not be downloaded, got %v", env.dl.urls)
+	}
+	if len(env.msg.records()) != 0 {
+		t.Fatalf("oversized photo should not be uploaded: %+v", env.msg.records())
+	}
+	got := env.msg.lastMessage()
+	if !strings.Contains(got, "图片过大") || !strings.Contains(got, "https://www.pixiv.net/artworks/78") {
+		t.Fatalf("too-big reply=%q", got)
+	}
+}
+
+func TestSendDownloadedSkipsOversizedPhotoUpload(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	path := filepath.Join(t.TempDir(), "big.jpg")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxPhotoBytes + 1); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sent, failed, msgID, tooBig := env.svc.sendDownloaded(context.Background(), 100, makeArt(88), config.ResolvedPreset{}, []downloadedPage{{path: path, fileName: "88_p1.jpg"}}, "photo", false, 0)
+	if sent != 0 || failed != 1 || msgID != 0 || !tooBig {
+		t.Fatalf("got sent=%d failed=%d msgID=%d tooBig=%v", sent, failed, msgID, tooBig)
+	}
+	if len(env.msg.records()) != 0 {
+		t.Fatalf("oversized photo should not be uploaded: %+v", env.msg.records())
+	}
+}
+
 func TestPickTagOverrides(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
 	ok := makeArt(1, "風景", "星空")

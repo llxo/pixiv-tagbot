@@ -72,6 +72,26 @@ func (d *Downloader) newRequest(ctx context.Context, method, rawURL string) (*ht
 	return req, nil
 }
 
+// ContentLength probes rawURL with HEAD and returns its size when advertised.
+func (d *Downloader) ContentLength(ctx context.Context, rawURL string) (int64, bool) {
+	if strings.TrimSpace(rawURL) == "" {
+		return 0, false
+	}
+	req, err := d.newRequest(ctx, http.MethodHead, rawURL)
+	if err != nil {
+		return 0, false
+	}
+	resp, err := d.client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ContentLength <= 0 {
+		return 0, false
+	}
+	return resp.ContentLength, true
+}
+
 // Download fetches rawURL and writes it to destPath, creating parent directories.
 func (d *Downloader) Download(ctx context.Context, rawURL, destPath string) error {
 	if strings.TrimSpace(rawURL) == "" {

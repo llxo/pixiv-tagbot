@@ -59,11 +59,18 @@ type SegmentedDownloader interface {
 	DownloadSegmented(ctx context.Context, rawURL, destPath string) error
 }
 
+// SizeProber optionally reports remote file size before downloading.
+type SizeProber interface {
+	ContentLength(ctx context.Context, rawURL string) (int64, bool)
+}
+
 const (
-	searchBudget  = 30 * time.Second
-	pickTimeout   = 10 * time.Minute
-	historyRecord = "failed to record history"
-	maxAlbumItems = 10
+	searchBudget           = 30 * time.Second
+	pickTimeout            = 10 * time.Minute
+	historyRecord          = "failed to record history"
+	maxAlbumItems          = 10
+	maxPhotoBytes    int64 = 10 * 1024 * 1024
+	maxDocumentBytes int64 = 50 * 1024 * 1024
 )
 
 // PickResult summarizes one pick/send run.
@@ -728,8 +735,12 @@ func (s *Service) pickAndSend(ctx context.Context, query, r config.ResolvedPrese
 		defer os.RemoveAll(tempDir)
 	}
 
+	tooBigURL := ""
 	for _, art := range selected {
 		d := s.sendArtwork(ctx, chatID, tempDir, art, r)
+		if d.tooBig && tooBigURL == "" {
+			tooBigURL = art.URL
+		}
 		res.FailedPages += d.photosFailed + d.docsFailed
 		sentAny := d.photosSent+d.docsSent > 0
 		if sentAny {
@@ -751,7 +762,11 @@ func (s *Service) pickAndSend(ctx context.Context, query, r config.ResolvedPrese
 			"doc_sent", d.docsSent, "doc_failed", d.docsFailed)
 	}
 	if res.SentArtworks == 0 {
-		res.Reason = s.tn("service.reason.send_failed_count", res.FailedPages, map[string]any{"Count": res.FailedPages})
+		if tooBigURL != "" {
+			res.Reason = s.tf("service.reason.image_too_big", map[string]any{"URL": tooBigURL})
+		} else {
+			res.Reason = s.tn("service.reason.send_failed_count", res.FailedPages, map[string]any{"Count": res.FailedPages})
+		}
 	}
 	return res, nil
 }
@@ -766,6 +781,7 @@ type artworkDelivery struct {
 	photosFailed int
 	docsSent     int
 	docsFailed   int
+	tooBig       bool
 	firstMsgID   int64
 	pages        []downloadedPage
 }
@@ -782,6 +798,10 @@ func retryOnce(fn func() error) error {
 		return nil
 	}
 	return fn()
+}
+
+func isTooBigError(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "too big")
 }
 
 func isTimeoutErr(err error) bool {
@@ -811,16 +831,22 @@ const downloadConcurrency = 6
 
 type pageDownload struct {
 	ok       bool
+	tooBig   bool
 	path     string
 	fileName string
 }
 
 // downloadPages downloads all pages of one kind concurrently (up to 6 workers)
 // while preserving page order in the result.
-func (s *Service) downloadPages(ctx context.Context, tempDir string, art model.Artwork, kind string) ([]downloadedPage, int) {
+func (s *Service) downloadPages(ctx context.Context, tempDir string, art model.Artwork, kind string) ([]downloadedPage, int, bool) {
 	if len(art.Pages) == 0 {
-		return nil, 0
+		return nil, 0, false
 	}
+	limit := maxDocumentBytes
+	if kind == "photo" {
+		limit = maxPhotoBytes
+	}
+	prober, canProbe := s.dl.(SizeProber)
 	results := make([]pageDownload, len(art.Pages))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, downloadConcurrency)
@@ -836,6 +862,13 @@ func (s *Service) downloadPages(ctx context.Context, tempDir string, art model.A
 			if rawURL == "" {
 				s.log.Error("page missing original image URL", "artwork_id", art.ID, "page", idx+1, "kind", kind)
 				return
+			}
+			if canProbe {
+				if size, ok := prober.ContentLength(ctx, rawURL); ok && size > limit {
+					s.log.Info("page too large; skipping download", "artwork_id", art.ID, "page", idx+1, "kind", kind, "size", size, "limit", limit)
+					results[idx] = pageDownload{tooBig: true}
+					return
+				}
 			}
 			ext := extFromURL(rawURL)
 			dest := filepath.Join(tempDir, fmt.Sprintf("%d_p%d%s", art.ID, idx+1, ext))
@@ -864,21 +897,25 @@ func (s *Service) downloadPages(ctx context.Context, tempDir string, art model.A
 
 	pages := make([]downloadedPage, 0, len(art.Pages))
 	failed := 0
+	tooBig := false
 	for _, res := range results {
 		if res.ok {
 			pages = append(pages, downloadedPage{path: res.path, fileName: res.fileName})
 		} else {
 			failed++
+			if res.tooBig {
+				tooBig = true
+			}
 		}
 	}
-	return pages, failed
+	return pages, failed, tooBig
 }
 
 // sendDownloaded uploads already-downloaded pages in order, grouping up to 10
 // items per album; the caption is attached to the first chunk when withCaption.
-func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Artwork, r config.ResolvedPreset, pages []downloadedPage, kind string, withCaption bool, replyTo int64) (sentPages, failedPages int, firstMsgID int64) {
+func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Artwork, r config.ResolvedPreset, pages []downloadedPage, kind string, withCaption bool, replyTo int64) (sentPages, failedPages int, firstMsgID int64, tooBig bool) {
 	if len(pages) == 0 {
-		return 0, 0, 0
+		return 0, 0, 0, false
 	}
 	docMode := kind == "document"
 	capText := ""
@@ -891,6 +928,23 @@ func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Ar
 			end = len(pages)
 		}
 		chunk := pages[start:end]
+		limit := maxDocumentBytes
+		if !docMode {
+			limit = maxPhotoBytes
+		}
+		oversized := false
+		for _, dp := range chunk {
+			if fi, err := os.Stat(dp.path); err == nil && fi.Size() > limit {
+				s.log.Info("file too big; skipping upload", "artwork_id", art.ID, "kind", kind, "size", fi.Size(), "limit", limit)
+				oversized = true
+				break
+			}
+		}
+		if oversized {
+			tooBig = true
+			failedPages += len(chunk)
+			continue
+		}
 		chunkCaption := ""
 		if start == 0 && withCaption {
 			chunkCaption = capText
@@ -925,6 +979,9 @@ func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Ar
 		}
 		if sendErr != nil {
 			s.log.Error("failed to send artwork", "artwork_id", art.ID, "pages", len(chunk), "kind", kind, "err", sendErr)
+			if isTooBigError(sendErr) {
+				tooBig = true
+			}
 			failedPages += len(chunk)
 			continue
 		}
@@ -933,14 +990,14 @@ func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Ar
 			firstMsgID = msgID
 		}
 	}
-	return sentPages, failedPages, firstMsgID
+	return sentPages, failedPages, firstMsgID, tooBig
 }
 
 // sendPass downloads and sends one media kind for an artwork.
-func (s *Service) sendPass(ctx context.Context, chatID int64, tempDir string, art model.Artwork, r config.ResolvedPreset, kind string, withCaption bool) (sentPages, failedPages int, firstMsgID int64, pages []downloadedPage) {
-	pages, dlFailed := s.downloadPages(ctx, tempDir, art, kind)
-	sent, sendFailed, msgID := s.sendDownloaded(ctx, chatID, art, r, pages, kind, withCaption, 0)
-	return sent, dlFailed + sendFailed, msgID, pages
+func (s *Service) sendPass(ctx context.Context, chatID int64, tempDir string, art model.Artwork, r config.ResolvedPreset, kind string, withCaption bool) (sentPages, failedPages int, firstMsgID int64, pages []downloadedPage, tooBig bool) {
+	pages, dlFailed, dlTooBig := s.downloadPages(ctx, tempDir, art, kind)
+	sent, sendFailed, msgID, tooBig := s.sendDownloaded(ctx, chatID, art, r, pages, kind, withCaption, 0)
+	return sent, dlFailed + sendFailed, msgID, pages, dlTooBig || tooBig
 }
 
 // sendArtwork sends one artwork as a channel-post unit according to the
@@ -952,19 +1009,20 @@ func (s *Service) sendArtwork(ctx context.Context, chatID int64, tempDir string,
 	var d artworkDelivery
 	switch r.Send {
 	case settings.SendDocument:
-		d.docsSent, d.docsFailed, d.firstMsgID, d.pages = s.sendPass(ctx, chatID, tempDir, art, r, "document", true)
+		d.docsSent, d.docsFailed, d.firstMsgID, d.pages, d.tooBig = s.sendPass(ctx, chatID, tempDir, art, r, "document", true)
 	case settings.SendBoth:
-		pages, dlFailed := s.downloadPages(ctx, tempDir, art, "document")
+		pages, dlFailed, dlTooBig := s.downloadPages(ctx, tempDir, art, "document")
 		d.pages = pages
-		ps, pf, pmsg := s.sendDownloaded(ctx, chatID, art, r, pages, "photo", true, 0)
-		ds, df, dmsg := s.sendDownloaded(ctx, chatID, art, r, pages, "document", false, 0)
+		ps, pf, pmsg, photoTooBig := s.sendDownloaded(ctx, chatID, art, r, pages, "photo", true, 0)
+		ds, df, dmsg, docTooBig := s.sendDownloaded(ctx, chatID, art, r, pages, "document", false, 0)
 		d.photosSent, d.photosFailed, d.firstMsgID = ps, dlFailed+pf, pmsg
 		d.docsSent, d.docsFailed = ds, dlFailed+df
+		d.tooBig = dlTooBig || photoTooBig || docTooBig
 		if d.firstMsgID == 0 {
 			d.firstMsgID = dmsg
 		}
 	default:
-		d.photosSent, d.photosFailed, d.firstMsgID, d.pages = s.sendPass(ctx, chatID, tempDir, art, r, "photo", true)
+		d.photosSent, d.photosFailed, d.firstMsgID, d.pages, d.tooBig = s.sendPass(ctx, chatID, tempDir, art, r, "photo", true)
 	}
 	return d
 }

@@ -273,8 +273,12 @@ func (s *Service) publishArtworkToChannel(ctx context.Context, art model.Artwork
 		s.log.Info("reusing preview originals", "artwork_id", art.ID, "pages", len(pages))
 	} else {
 		var dlFailed int
-		pages, dlFailed = s.downloadPages(ctx, tempDir, art, "document")
+		var dlTooBig bool
+		pages, dlFailed, dlTooBig = s.downloadPages(ctx, tempDir, art, "photo")
 		if len(pages) == 0 {
+			if dlTooBig {
+				return errors.New(s.tf("service.reason.image_too_big", map[string]any{"URL": art.URL}))
+			}
 			return errors.New(s.tn("publish.download_failed", dlFailed, map[string]any{"Count": dlFailed}))
 		}
 	}
@@ -283,8 +287,11 @@ func (s *Service) publishArtworkToChannel(ctx context.Context, art model.Artwork
 		docs = pages
 	}
 
-	sent, failed, firstMsgID := s.sendDownloaded(ctx, channelID, art, r, pages, "photo", true, 0)
+	sent, failed, firstMsgID, tooBig := s.sendDownloaded(ctx, channelID, art, r, pages, "photo", true, 0)
 	if sent == 0 || firstMsgID == 0 {
+		if tooBig {
+			return errors.New(s.tf("service.reason.image_too_big", map[string]any{"URL": art.URL}))
+		}
 		return errors.New(s.tn("publish.channel_send_failed", failed, map[string]any{"Count": failed}))
 	}
 
@@ -344,7 +351,7 @@ func (s *Service) HandleDiscussionForward(ctx context.Context, msg *telegram.Mes
 	defer os.RemoveAll(pc.tempDir)
 	runCtx, cancel := context.WithTimeout(ctx, pickTimeout)
 	defer cancel()
-	sent, failed, _ := s.sendDownloaded(runCtx, commentGroupID, pc.art, pc.r, pc.docs, "document", false, msg.MessageID)
+	sent, failed, _, _ := s.sendDownloaded(runCtx, commentGroupID, pc.art, pc.r, pc.docs, "document", false, msg.MessageID)
 	s.log.Info("originals sent to comment thread", "artwork_id", pc.art.ID, "thread_msg_id", msg.MessageID, "sent", sent, "failed", failed)
 	return nil
 }
@@ -506,11 +513,11 @@ func (s *Service) handleCommentFillRequest(ctx context.Context, msg *telegram.Me
 		return errors.New(l10n.T(lang, "publish.tempdir_failed", map[string]any{"Err": err.Error()}))
 	}
 	defer os.RemoveAll(tempDir)
-	docs, failed := s.downloadPages(runCtx, tempDir, art, "document")
+	docs, failed, _ := s.downloadPages(runCtx, tempDir, art, "document")
 	if len(docs) == 0 {
 		return errors.New(l10n.TPlural(lang, "publish.download_failed", failed, map[string]any{"Count": failed}))
 	}
-	sent, sendFailed, _ := s.sendDownloaded(runCtx, commentGroupID, art, config.ResolvedPreset{}, docs, "document", false, topMsgID)
+	sent, sendFailed, _, _ := s.sendDownloaded(runCtx, commentGroupID, art, config.ResolvedPreset{}, docs, "document", false, topMsgID)
 	if sent == 0 {
 		return errors.New(l10n.TPlural(lang, "publish.send_original_failed", sendFailed, map[string]any{"Count": sendFailed}))
 	}

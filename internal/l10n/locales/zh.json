@@ -67,6 +67,7 @@
       "no_candidates": "未找到候选作品",
       "all_filtered": "无合格候选（共拉取 {{.Fetched}} 个，全部被过滤）",
       "no_eligible": "无可用候选",
+      "image_too_big": "图片过大: {{.URL}}",
       "send_failed_count": {
         "other": "发送失败（{{.Count}} 项失败）"
       }
