@@ -612,6 +612,42 @@ func TestSendDownloadedSkipsOversizedPhotoUpload(t *testing.T) {
 	}
 }
 
+func TestPickTooBigArtworkDoesNotLoop(t *testing.T) {
+	cfg := `{
+	  "defaults": {"min_bookmarks": 0, "dedupe_days": 30, "num": 1},
+	  "presets": {"百合": {"tags": ["百合"]}}
+	}`
+	env := newTestEnv(t, cfg)
+	now := time.Now()
+	if err := env.hist.RecordSent([]int{1}, now.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.hist.RecordSent([]int{2}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	env.src.searchWorks = []model.Artwork{makeArt(1, "百合"), makeArt(2, "百合")}
+	env.msg.photoHook = func(call int, caption string) error {
+		if strings.Contains(caption, "T1") {
+			return &telegram.APIError{Code: 400, Description: "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes"}
+		}
+		return nil
+	}
+	ctx := context.Background()
+	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(env.msg.lastMessage(), "图片过大") {
+		t.Fatalf("first pick should report too big: %q", env.msg.lastMessage())
+	}
+	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
+		t.Fatal(err)
+	}
+	recs := env.msg.records()
+	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T2") {
+		t.Fatalf("second pick should skip failed artwork and send T2, records=%+v", recs)
+	}
+}
+
 func TestPickTagOverrides(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
 	ok := makeArt(1, "風景", "星空")

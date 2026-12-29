@@ -756,6 +756,10 @@ func (s *Service) pickAndSend(ctx context.Context, query, r config.ResolvedPrese
 					s.log.Error("failed to record artwork tag learning", "artwork_id", art.ID, "err", err)
 				}
 			}
+		} else if d.tooBig {
+			if err := s.history.RecordSent([]int{art.ID}, s.now()); err != nil {
+				s.log.Error(historyRecord, "id", art.ID, "err", err)
+			}
 		}
 		s.log.Info("artwork delivery finished", "preset", r.Name, "artwork_id", art.ID,
 			"photo_sent", d.photosSent, "photo_failed", d.photosFailed,
