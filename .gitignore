@@ -1,0 +1,10 @@
+.env
+data/
+bin/
+*.exe
+*.test
+coverage.out
+.idea/
+.vscode/
+/pixiv-tagbot
+deploy.ps1

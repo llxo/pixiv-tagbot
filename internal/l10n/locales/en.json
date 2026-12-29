@@ -1,0 +1,251 @@
+{
+  "common": {
+    "none": "None",
+    "cancel": "Cancel",
+    "cancelled": "Cancelled"
+  },
+  "lang": {
+    "command_desc": "Switch interface language",
+    "panel": {
+      "title": "Language",
+      "prompt": "Choose the interface language"
+    },
+    "switched": "Language switched to {{.Name}}",
+    "unsupported": "Unsupported language: {{.Lang}} (available: zh, ja, en)",
+    "usage": "Usage: /lang [zh|ja|en]"
+  },
+  "cmd": {
+    "desc": {
+      "pick": "Pick and send artworks by tag or preset",
+      "settings": "Open settings panel",
+      "schedule": "Set or view preset schedules",
+      "save": "Save last query as a preset",
+      "presets": "View and manage presets",
+      "refresh": "Clear candidate cache and search again",
+      "tagdict": "View or rebuild tag dictionary",
+      "chat_id": "Show current chat_id",
+      "help": "Help",
+      "lang": "Switch interface language"
+    }
+  },
+  "help": {
+    "text": "Send tags directly to pick an artwork, or use:\n/pick tags | /pick @preset | /pick (another one)\n⚙️ Settings (/settings) · /schedule name 1h (1m/1h/1d, off to cancel)\n/save [name] · /presets · /refresh · /id · /tagdict · /lang"
+  },
+  "service": {
+    "cancelled": "Cancelled",
+    "fill_failed": "Failed to fill original: {{.Err}}",
+    "schedule_cancel_failed": "Failed to cancel schedule: {{.Err}}",
+    "schedule_cancelled_reload_failed": "Schedule cancelled, but reload failed: {{.Err}}",
+    "schedule_cancelled": "Cancelled schedule for @{{.Name}}",
+    "schedule_invalid": "Invalid schedule: {{.Err}}",
+    "save_failed": "Save failed: {{.Err}}",
+    "schedule_saved_reload_failed": "Schedule saved, but reload failed: {{.Err}}",
+    "schedule_set": "Scheduled @{{.Name}}: {{.Expr}}, next run: {{.Next}}",
+    "rename_failed": "Rename failed: {{.Err}}",
+    "rename_reload_failed": "Preset renamed, but reload failed: {{.Err}}",
+    "renamed": "Renamed @{{.Old}} → @{{.New}}",
+    "rename_unchanged": "Preset is still @{{.Name}}",
+    "settings_save_failed": "Failed to save settings: {{.Err}}",
+    "cache_cleared": "Candidate cache cleared ({{.Count}} entries); next pick will search again",
+    "preset_name_missing": "Missing preset name",
+    "preset_not_found": "No preset @{{.Name}}",
+    "param_error": "Invalid argument: {{.Err}}",
+    "need_query": "Provide at least one tag or author=, for example: yuri",
+    "invalid_params": "Invalid parameters: {{.Err}}",
+    "no_last_query": "No previous query yet",
+    "pick_failed": "Pick failed: {{.Err}}",
+    "send_failed": "Send failed",
+    "not_sent": "No image sent: {{.Reason}}",
+    "partial_selected": "Not enough candidates: picked only {{.Selected}}/{{.Total}} artworks",
+    "save_usage": "Usage: /save [name]",
+    "invalid_preset_name": "Invalid preset name",
+    "save_reload_failed": "Preset written, but reload failed: {{.Err}}",
+    "scheduler_failed": "Preset saved, but rebuilding schedules failed: {{.Err}}",
+    "saved": "Saved @{{.Name}}",
+    "updated": "Updated @{{.Name}}",
+    "reason": {
+      "no_candidates": "No candidate artworks found",
+      "all_filtered": "No eligible candidates ({{.Fetched}} fetched, all filtered out)",
+      "no_eligible": "No available candidates",
+      "send_failed_count": {
+        "one": "Send failed ({{.Count}} item failed)",
+        "other": "Send failed ({{.Count}} items failed)"
+      }
+    },
+    "delivery": {
+      "both": "Sent: {{.Photos}} photo pages + {{.Docs}} original pages",
+      "both_failed": " (failed: {{.Photos}} photo pages, {{.Docs}} original pages)",
+      "pages": {
+        "one": "Sent: {{.Count}} page",
+        "other": "Sent: {{.Count}} pages"
+      },
+      "pages_failed": {
+        "one": ", failed: {{.Count}} page",
+        "other": ", failed: {{.Count}} pages"
+      }
+    },
+    "type": {
+      "illust": "Illustration",
+      "manga": "Manga",
+      "ugoira": "Ugoira",
+      "unknown": "Unknown"
+    }
+  },
+  "query": {
+    "tags": "Tags: {{.Value}}",
+    "authors": "Authors: {{.Value}}",
+    "exclude": "Exclude: {{.Value}}",
+    "none": "(none)"
+  },
+  "feedback": {
+    "author_pages": {
+      "one": "Author: <a href=\"{{.AuthorURL}}\">{{.Author}}</a> · {{.Type}} · {{.Pages}} page",
+      "other": "Author: <a href=\"{{.AuthorURL}}\">{{.Author}}</a> · {{.Type}} · {{.Pages}} pages"
+    },
+    "bookmarks_views": "Bookmarks {{.Bookmarks}} · Views {{.Views}}",
+    "rating_ai": "Rating {{.Rating}} · AI {{.AI}}",
+    "query_line": "Query: {{.Query}} | Exclude: {{.Exclude}}",
+    "candidates": "Candidates: {{.Fetched}} → Filtered: {{.Filtered}} → Available: {{.Eligible}}{{.Mark}}",
+    "repeated": " (resent)",
+    "rating_allages": "All ages",
+    "yes": "Yes",
+    "no": "No",
+    "buttons": {
+      "publish": "Send to channel",
+      "sent": "Sent",
+      "view": "View original",
+      "again": "Another one"
+    }
+  },
+  "preset": {
+    "title": "Presets",
+    "empty": "No presets yet. Pick an artwork first, then save it with /save",
+    "rename_btn": "Rename",
+    "schedule_btn": "Schedule",
+    "delete_btn": "Delete",
+    "list_changed": "List changed; refreshed",
+    "rename_prompt": "Reply with a new name for @<b>{{.Name}}</b> (no spaces or @)",
+    "schedule_prompt": "Reply with the schedule for @<b>{{.Name}}</b> (e.g. <code>1h</code>; supports 1m/1h/1d, reply off to cancel)",
+    "deleted": "Deleted @{{.Name}}",
+    "delete_failed": "Delete failed: {{.Err}}",
+    "delete_reload_failed": "Preset deleted, but reload failed: {{.Err}}"
+  },
+  "schedule": {
+    "usage": "Usage: /schedule name 1h (1m/1h/1d, e.g. 1h30m) or /schedule name off to cancel",
+    "no_preset": "No preset @{{.Name}}; save it with /save first",
+    "cancel_failed": "Cancel failed: {{.Err}}",
+    "cancel_reload_failed": "Schedule cancelled, but reload failed: {{.Err}}",
+    "cancelled": "Cancelled schedule for @{{.Name}}",
+    "invalid": "Invalid schedule: {{.Err}}",
+    "save_failed": "Save failed: {{.Err}}",
+    "saved_reload_failed": "Schedule saved, but reload failed: {{.Err}}",
+    "set": "Scheduled @{{.Name}}: <code>{{.Expr}}</code>, next run: <code>{{.Next}}</code>",
+    "list_title": "<b>Schedules</b>",
+    "next_suffix": " → next {{.Next}}",
+    "entry": "<b>{{.Name}}</b>: <code>{{.Schedule}}</code>{{.Next}}",
+    "empty": "No schedules"
+  },
+  "settings": {
+    "title": "Settings",
+    "send": {
+      "photo": "Photo",
+      "document": "Original",
+      "both": "Both"
+    },
+    "nsfw": {
+      "off": "All ages",
+      "r18": "Allow R18",
+      "all": "All"
+    },
+    "nsfw_short": {
+      "off": "All ages",
+      "r18": "R18",
+      "all": "All"
+    },
+    "ai": {
+      "exclude": "Exclude AI",
+      "allow": "Allow AI",
+      "value_exclude": "Excluded",
+      "value_allow": "Allowed"
+    },
+    "type": {
+      "only_illust": "Illustration only",
+      "illust_manga": "Illustration + manga"
+    },
+    "unlimited": "Unlimited",
+    "weight": {
+      "bookmarks": "By bookmarks",
+      "views": "By views",
+      "uniform": "Uniform random"
+    },
+    "weight_short": {
+      "bookmarks": "Bookmarks",
+      "views": "Views",
+      "uniform": "Uniform"
+    },
+    "add_exclude": "➕ Add exclude",
+    "close": "Close",
+    "closed": "Saved",
+    "exclude_prompt": "Reply with tags to exclude",
+    "panel_html": "<h4>Settings</h4>\n<p>Format: <b>{{.Send}}</b><br/>Count: <b>{{.Num}}</b><br/>Rating: <b>{{.NSFW}}</b><br/>AI: <b>{{.AI}}</b><br/>Type: <b>{{.Type}}</b><br/>Min bookmarks: <b>{{.Min}}</b><br/>Max pages: <b>{{.Limit}}</b><br/>Weight: <b>{{.Weight}}</b><br/>Default excludes: {{.Exclude}}</p>"
+  },
+  "tagdict": {
+    "title": "Tag learning",
+    "disabled": "Tag learning is disabled",
+    "stats": "<p>Query mappings: <b>{{.Queries}}</b><br/>Hits: <b>{{.Hits}}</b><br/>Artwork tags: <b>{{.Tags}}</b><br/>Dictionary entries: <b>{{.Dict}}</b></p>",
+    "download_btn": "Download dictionary",
+    "rebuild_btn": "Rebuild dictionary",
+    "restore_btn": "Restore dictionary",
+    "rebuild_failed": "Rebuild failed: {{.Err}}",
+    "restore_failed": "Restore failed: {{.Err}}",
+    "usage": "Usage: /tagdict (open panel)",
+    "no_path": "Tag dictionary path is not configured",
+    "rebuilt": "Dictionary rebuilt with {{.Total}} mappings (unknown Chinese tags are searched as-is)",
+    "regenerate_reload_failed": "Generated {{.Total}} mappings, but reloading the dictionary failed: {{.Err}}",
+    "restored": "Dictionary restored: {{.Total}} mappings",
+    "download_failed": "Dictionary download failed: {{.Err}}",
+    "downloaded": "Dictionary downloaded: {{.Total}} mappings",
+    "download_reload_failed": "Downloaded {{.Total}} mappings, but reloading the dictionary failed: {{.Err}}",
+    "restore_reload_failed": "Restored {{.Total}} mappings, but reloading the dictionary failed: {{.Err}}"
+  },
+  "publish": {
+    "expired": "<p>This artwork was already processed or expired</p>",
+    "sending": "Sending to channel…",
+    "failed": "Failed to send to channel: {{.Err}}",
+    "no_channel": "Channel is not configured",
+    "tempdir_failed": "Failed to create temp directory: {{.Err}}",
+    "download_failed": {
+      "one": "Failed to download original ({{.Count}} page)",
+      "other": "Failed to download originals ({{.Count}} pages)"
+    },
+    "channel_send_failed": {
+      "one": "Failed to send to channel ({{.Count}} page)",
+      "other": "Failed to send to channel ({{.Count}} pages)"
+    },
+    "request_failed": "Request to {{.URL}} failed: {{.Err}}",
+    "request_status_failed": "Request to {{.URL}} failed: HTTP {{.Status}}",
+    "read_page_failed": "Failed to read page: {{.Err}}",
+    "artwork_id_not_found": "Artwork ID not found",
+    "comment_unavailable": "Comment section is unavailable",
+    "comment_wrong_group": "Comment section does not belong to the current discussion group",
+    "no_comment_group": "Comment group is not configured",
+    "wrong_channel_link": "Channel link is not the current channel",
+    "send_original_failed": {
+      "one": "Failed to send original ({{.Count}} page)",
+      "other": "Failed to send originals ({{.Count}} pages)"
+    }
+  },
+  "parse": {
+    "empty_tag": "Tag cannot be empty",
+    "empty_group_tag": "Tag group {{.Raw}} contains an empty tag",
+    "missing_tag_after": "Missing tag after argument {{.Arg}}",
+    "empty_exclude": "Exclude tag cannot be empty",
+    "missing_value": "Argument {{.Key}} is missing a value",
+    "unsupported_param": "Change this in ⚙️ Settings; unsupported argument {{.Key}}",
+    "invalid_author_id": "author contains an invalid user ID: {{.ID}}",
+    "empty_author": "author cannot be empty"
+  },
+  "caption": {
+    "default": "<b><a href=\"{url}\">{title}</a></b>\nArtist: <a href=\"https://www.pixiv.net/users/{author_id}\">{author}</a>\n{hashtags}"
+  }
+}

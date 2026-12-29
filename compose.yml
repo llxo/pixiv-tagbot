@@ -1,0 +1,9 @@
+services:
+  pixiv-tagbot:
+    image: ghcr.io/llxo/pixiv-tagbot:latest
+    container_name: pixiv-tagbot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,244 @@
+{
+  "common": {
+    "none": "无",
+    "cancel": "取消",
+    "cancelled": "已取消"
+  },
+  "lang": {
+    "command_desc": "切换界面语言",
+    "panel": {
+      "title": "语言",
+      "prompt": "请选择界面语言"
+    },
+    "switched": "已切换语言：{{.Name}}",
+    "unsupported": "不支持的语言：{{.Lang}}（可用：zh、ja、en）",
+    "usage": "用法: /lang [zh|ja|en]"
+  },
+  "cmd": {
+    "desc": {
+      "pick": "按标签/预设抽取并发送图片",
+      "settings": "打开设置面板",
+      "schedule": "设置/查看预设定时任务",
+      "save": "保存上次标签为快捷预设",
+      "presets": "查看/管理快捷预设",
+      "refresh": "清空候选缓存，强制重新查找",
+      "tagdict": "查看/重建标签学习词表",
+      "chat_id": "显示当前 chat_id",
+      "help": "帮助",
+      "lang": "切换界面语言"
+    }
+  },
+  "help": {
+    "text": "直接发标签抽图，或：\n/pick 标签 | /pick @预设 | /pick（再来一张）\n⚙️ 设置（/settings）· /schedule 名称 1h（1m/1h/1d，off 取消）\n/save [名称] · /presets · /refresh · /id · /tagdict · /lang"
+  },
+  "service": {
+    "cancelled": "已取消",
+    "fill_failed": "补图失败: {{.Err}}",
+    "schedule_cancel_failed": "取消定时失败: {{.Err}}",
+    "schedule_cancelled_reload_failed": "定时已取消，但重新加载失败: {{.Err}}",
+    "schedule_cancelled": "已取消 @{{.Name}} 的定时",
+    "schedule_invalid": "schedule 无效: {{.Err}}",
+    "save_failed": "保存失败: {{.Err}}",
+    "schedule_saved_reload_failed": "定时已写入，但重新加载失败: {{.Err}}",
+    "schedule_set": "已设置 @{{.Name}} 定时: {{.Expr}}，下次: {{.Next}}",
+    "rename_failed": "重命名失败: {{.Err}}",
+    "rename_reload_failed": "预设已重命名，但重新加载失败: {{.Err}}",
+    "renamed": "已重命名 @{{.Old}} → @{{.New}}",
+    "rename_unchanged": "预设仍是 @{{.Name}}",
+    "settings_save_failed": "保存设置失败: {{.Err}}",
+    "cache_cleared": "已清空候选缓存（{{.Count}} 条），下次抽图将重新查找",
+    "preset_name_missing": "缺少预设名",
+    "preset_not_found": "没有预设 @{{.Name}}",
+    "param_error": "参数错误: {{.Err}}",
+    "need_query": "请至少给出一个标签或 author=，例如直接发 百合",
+    "invalid_params": "参数无效: {{.Err}}",
+    "no_last_query": "还没有上次查询",
+    "pick_failed": "抽取失败: {{.Err}}",
+    "send_failed": "发送失败",
+    "not_sent": "未发送图片: {{.Reason}}",
+    "partial_selected": "候选不足，仅抽取到 {{.Selected}}/{{.Total}} 个作品",
+    "save_usage": "用法: /save [名称]",
+    "invalid_preset_name": "预设名无效",
+    "save_reload_failed": "预设已写入但重新加载失败: {{.Err}}",
+    "scheduler_failed": "预设已保存，但重建定时任务失败: {{.Err}}",
+    "saved": "已保存 @{{.Name}}",
+    "updated": "已更新 @{{.Name}}",
+    "reason": {
+      "no_candidates": "未找到候选作品",
+      "all_filtered": "无合格候选（共拉取 {{.Fetched}} 个，全部被过滤）",
+      "no_eligible": "无可用候选",
+      "send_failed_count": {
+        "other": "发送失败（{{.Count}} 项失败）"
+      }
+    },
+    "delivery": {
+      "both": "发送: 普通图 {{.Photos}} 页 + 原图 {{.Docs}} 页",
+      "both_failed": "（失败: 普通图 {{.Photos}} 页，原图 {{.Docs}} 页）",
+      "pages": {
+        "other": "发送: {{.Count}} 页"
+      },
+      "pages_failed": {
+        "other": "，失败: {{.Count}} 页"
+      }
+    },
+    "type": {
+      "illust": "插画",
+      "manga": "漫画",
+      "ugoira": "动图",
+      "unknown": "未知"
+    }
+  },
+  "query": {
+    "tags": "标签: {{.Value}}",
+    "authors": "作者: {{.Value}}",
+    "exclude": "排除: {{.Value}}",
+    "none": "(无)"
+  },
+  "feedback": {
+    "author_pages": {
+      "other": "作者: <a href=\"{{.AuthorURL}}\">{{.Author}}</a> · {{.Type}} · {{.Pages}} 页"
+    },
+    "bookmarks_views": "收藏 {{.Bookmarks}} · 浏览 {{.Views}}",
+    "rating_ai": "分级 {{.Rating}} · AI {{.AI}}",
+    "query_line": "查询: {{.Query}} | 排除: {{.Exclude}}",
+    "candidates": "候选: {{.Fetched}} → 过滤: {{.Filtered}} → 可用: {{.Eligible}}{{.Mark}}",
+    "repeated": "（重发）",
+    "rating_allages": "全年龄",
+    "yes": "是",
+    "no": "否",
+    "buttons": {
+      "publish": "发到频道",
+      "sent": "发送成功",
+      "view": "查看原帖",
+      "again": "再来一张"
+    }
+  },
+  "preset": {
+    "title": "预设",
+    "empty": "还没有预设，先抽一张图再用 /save 保存",
+    "rename_btn": "改名",
+    "schedule_btn": "定时",
+    "delete_btn": "删除",
+    "list_changed": "列表已变化，已刷新",
+    "rename_prompt": "请回复 @<b>{{.Name}}</b> 的新名称（不能包含空格或 @）",
+    "schedule_prompt": "请回复 @<b>{{.Name}}</b> 的定时间隔（如 <code>1h</code>，支持 1m/1h/1d，回复 off 取消定时）",
+    "deleted": "已删除 @{{.Name}}",
+    "delete_failed": "删除失败: {{.Err}}",
+    "delete_reload_failed": "预设已删除，但重新加载失败: {{.Err}}"
+  },
+  "schedule": {
+    "usage": "用法: /schedule 名称 1h（支持 1m/1h/1d，如 1h30m）或 /schedule 名称 off 取消定时",
+    "no_preset": "没有预设 @{{.Name}}，先用 /save 保存",
+    "cancel_failed": "取消失败: {{.Err}}",
+    "cancel_reload_failed": "定时已取消，但重新加载失败: {{.Err}}",
+    "cancelled": "已取消 @{{.Name}} 的定时",
+    "invalid": "schedule 无效: {{.Err}}",
+    "save_failed": "保存失败: {{.Err}}",
+    "saved_reload_failed": "定时已写入，但重新加载失败: {{.Err}}",
+    "set": "已设置 @{{.Name}} 定时: <code>{{.Expr}}</code>，下次: <code>{{.Next}}</code>",
+    "list_title": "<b>定时任务</b>",
+    "next_suffix": " → 下次 {{.Next}}",
+    "entry": "<b>{{.Name}}</b>: <code>{{.Schedule}}</code>{{.Next}}",
+    "empty": "没有定时任务"
+  },
+  "settings": {
+    "title": "设置",
+    "send": {
+      "photo": "普通图",
+      "document": "原图文档",
+      "both": "同时发"
+    },
+    "nsfw": {
+      "off": "全年龄",
+      "r18": "允许R18",
+      "all": "全部"
+    },
+    "nsfw_short": {
+      "off": "全年龄",
+      "r18": "R18",
+      "all": "全部"
+    },
+    "ai": {
+      "exclude": "排除AI",
+      "allow": "允许AI",
+      "value_exclude": "排除",
+      "value_allow": "允许"
+    },
+    "type": {
+      "only_illust": "仅插画",
+      "illust_manga": "插画和漫画"
+    },
+    "unlimited": "不限",
+    "weight": {
+      "bookmarks": "收藏权重",
+      "views": "浏览权重",
+      "uniform": "均匀随机"
+    },
+    "weight_short": {
+      "bookmarks": "收藏",
+      "views": "浏览",
+      "uniform": "均匀"
+    },
+    "add_exclude": "➕ 添加排除",
+    "close": "关闭",
+    "closed": "已保存",
+    "exclude_prompt": "回复要排除的标签",
+    "panel_html": "<h4>设置</h4>\n<p>发送格式：<b>{{.Send}}</b><br/>数量：<b>{{.Num}}</b><br/>分级：<b>{{.NSFW}}</b><br/>AI：<b>{{.AI}}</b><br/>类型：<b>{{.Type}}</b><br/>最低收藏：<b>{{.Min}}</b><br/>最多张数：<b>{{.Limit}}</b><br/>权重：<b>{{.Weight}}</b><br/>默认排除：{{.Exclude}}</p>"
+  },
+  "tagdict": {
+    "title": "标签学习",
+    "disabled": "标签学习未启用",
+    "stats": "<p>查询映射：<b>{{.Queries}}</b> 条<br/>命中次数：<b>{{.Hits}}</b> 次<br/>作品标签：<b>{{.Tags}}</b> 条<br/>当前词表：<b>{{.Dict}}</b> 条</p>",
+    "download_btn": "下载词表",
+    "rebuild_btn": "重建词表",
+    "restore_btn": "还原词库",
+    "rebuild_failed": "重建失败: {{.Err}}",
+    "restore_failed": "还原失败: {{.Err}}",
+    "usage": "用法: /tagdict（打开面板）",
+    "no_path": "未配置标签词典路径",
+    "rebuilt": "词表已重建：生成 {{.Total}} 条映射（未学到的中文将按原文搜索）",
+    "regenerate_reload_failed": "已生成 {{.Total}} 条映射，但重新加载词典失败: {{.Err}}",
+    "restored": "词库已还原：{{.Total}} 条映射",
+    "download_failed": "下载词表失败: {{.Err}}",
+    "downloaded": "词表已下载：{{.Total}} 条映射",
+    "download_reload_failed": "已下载 {{.Total}} 条映射，但重新加载词典失败: {{.Err}}",
+    "restore_reload_failed": "已还原 {{.Total}} 条，但重新加载词典失败: {{.Err}}"
+  },
+  "publish": {
+    "expired": "<p>该作品已处理或已过期</p>",
+    "sending": "正在发送到频道…",
+    "failed": "发送到频道失败: {{.Err}}",
+    "no_channel": "未配置频道",
+    "tempdir_failed": "创建临时目录失败: {{.Err}}",
+    "download_failed": {
+      "other": "下载原图失败（{{.Count}} 页）"
+    },
+    "channel_send_failed": {
+      "other": "发送到频道失败（{{.Count}} 页）"
+    },
+    "request_failed": "请求 {{.URL}} 失败: {{.Err}}",
+    "request_status_failed": "请求 {{.URL}} 失败: HTTP {{.Status}}",
+    "read_page_failed": "读取页面失败: {{.Err}}",
+    "artwork_id_not_found": "未找到作品 ID",
+    "comment_unavailable": "帖子评论区不可用",
+    "comment_wrong_group": "帖子评论区不属于当前讨论群",
+    "no_comment_group": "未配置评论区",
+    "wrong_channel_link": "频道链接不是当前频道",
+    "send_original_failed": {
+      "other": "发送原图失败（{{.Count}} 页）"
+    }
+  },
+  "parse": {
+    "empty_tag": "标签不能为空",
+    "empty_group_tag": "标签组 {{.Raw}} 含空标签",
+    "missing_tag_after": "参数 {{.Arg}} 后缺少标签",
+    "empty_exclude": "排除标签不能为空",
+    "missing_value": "参数 {{.Key}} 缺少取值",
+    "unsupported_param": "请在 ⚙️ 设置 中调整，不支持参数 {{.Key}}",
+    "invalid_author_id": "author 含无效用户 ID {{.ID}}",
+    "empty_author": "author 不能为空"
+  },
+  "caption": {
+    "default": "<b><a href=\"{url}\">{title}</a></b>\n作者: <a href=\"https://www.pixiv.net/users/{author_id}\">{author}</a>\n{hashtags}"
+  }
+}

@@ -1,0 +1,685 @@
+package bot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"pixiv-tagbot/internal/config"
+	"pixiv-tagbot/internal/history"
+	"pixiv-tagbot/internal/model"
+	"pixiv-tagbot/internal/settings"
+	"pixiv-tagbot/internal/telegram"
+)
+
+type editRecord struct {
+	messageID int64
+	text      string
+	markup    string
+}
+
+type sentRecord struct {
+	kind     string
+	chatID   int64
+	caption  string
+	fileName string
+	filePath string
+	replyTo  int64
+	items    []telegram.AlbumItem
+}
+
+type fakeMessenger struct {
+	mu             sync.Mutex
+	messages       []string
+	messageMarkups []string
+	replies        []int64
+	sent           []sentRecord
+	edits          []editRecord
+	answers        []string
+	photoHook      func(call int, caption string) error
+	docHook        func(call int, fileName string) error
+	albumHook      func(call int, caption, kind string) error
+	photoCall      int
+	docCall        int
+	albumCall      int
+	nextMsgID      int64
+	nextRichID     int64
+	richIDs        []int64
+}
+
+func (f *fakeMessenger) allocIDLocked() int64 {
+	f.nextMsgID++
+	return 1000 + f.nextMsgID
+}
+
+func (f *fakeMessenger) SendMessage(ctx context.Context, chatID int64, text string, replyTo int64) error {
+	return f.SendMessageMarkup(ctx, chatID, text, replyTo, "")
+}
+
+func (f *fakeMessenger) SendMessageMarkup(ctx context.Context, chatID int64, text string, replyTo int64, replyMarkup string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messages = append(f.messages, text)
+	f.messageMarkups = append(f.messageMarkups, replyMarkup)
+	f.replies = append(f.replies, replyTo)
+	return nil
+}
+
+func (f *fakeMessenger) SetMyCommands(ctx context.Context, commands []telegram.BotCommand) error {
+	return nil
+}
+
+func (f *fakeMessenger) SendRichMessage(ctx context.Context, chatID int64, html string, replyTo int64, replyMarkup string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messages = append(f.messages, html)
+	recorded := replyMarkup
+	if recorded == "" {
+		recorded = html
+	}
+	f.messageMarkups = append(f.messageMarkups, recorded)
+	f.replies = append(f.replies, replyTo)
+	f.nextRichID++
+	msgID := 900000 + f.nextRichID
+	f.richIDs = append(f.richIDs, msgID)
+	return msgID, nil
+}
+
+func (f *fakeMessenger) lastRichMessageID() int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.richIDs) == 0 {
+		return 0
+	}
+	return f.richIDs[len(f.richIDs)-1]
+}
+
+func (f *fakeMessenger) EditRichMessageText(ctx context.Context, chatID, messageID int64, html, replyMarkup string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edits = append(f.edits, editRecord{messageID: messageID, text: html, markup: replyMarkup})
+	return nil
+}
+
+func (f *fakeMessenger) EditMessageText(ctx context.Context, chatID, messageID int64, text, replyMarkup string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.edits = append(f.edits, editRecord{messageID: messageID, text: text, markup: replyMarkup})
+	return nil
+}
+
+func (f *fakeMessenger) AnswerCallbackQuery(ctx context.Context, callbackID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers = append(f.answers, callbackID)
+	return nil
+}
+
+func (f *fakeMessenger) lastMarkup() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.messageMarkups) == 0 {
+		return ""
+	}
+	return f.messageMarkups[len(f.messageMarkups)-1]
+}
+
+func (f *fakeMessenger) lastEdit() editRecord {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.edits) == 0 {
+		return editRecord{}
+	}
+	return f.edits[len(f.edits)-1]
+}
+
+func (f *fakeMessenger) SendPhoto(ctx context.Context, chatID int64, photoPath, caption string, replyTo int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.photoCall++
+	if f.photoHook != nil {
+		if err := f.photoHook(f.photoCall, caption); err != nil {
+			return 0, err
+		}
+	}
+	f.sent = append(f.sent, sentRecord{kind: "photo", chatID: chatID, caption: caption, filePath: photoPath, replyTo: replyTo})
+	return f.allocIDLocked(), nil
+}
+
+func (f *fakeMessenger) SendDocument(ctx context.Context, chatID int64, filePath, fileName, caption string, replyTo int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.docCall++
+	if f.docHook != nil {
+		if err := f.docHook(f.docCall, fileName); err != nil {
+			return 0, err
+		}
+	}
+	f.sent = append(f.sent, sentRecord{kind: "document", chatID: chatID, caption: caption, fileName: fileName, filePath: filePath, replyTo: replyTo})
+	return f.allocIDLocked(), nil
+}
+
+func (f *fakeMessenger) SendAlbum(ctx context.Context, chatID int64, items []telegram.AlbumItem, caption string, replyTo int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.albumCall++
+	kind := ""
+	if len(items) > 0 {
+		kind = items[0].Kind
+	}
+	if f.albumHook != nil {
+		if err := f.albumHook(f.albumCall, caption, kind); err != nil {
+			return 0, err
+		}
+	}
+	f.sent = append(f.sent, sentRecord{
+		kind:    "album_" + kind,
+		chatID:  chatID,
+		caption: caption,
+		replyTo: replyTo,
+		items:   append([]telegram.AlbumItem(nil), items...),
+	})
+	return f.allocIDLocked(), nil
+}
+
+func (f *fakeMessenger) lastMessage() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.messages) == 0 {
+		return ""
+	}
+	return f.messages[len(f.messages)-1]
+}
+
+func (f *fakeMessenger) records() []sentRecord {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sentRecord(nil), f.sent...)
+}
+
+type fakeSource struct {
+	searchWorks    []model.Artwork
+	userWorks      map[int][]model.Artwork
+	worksByID      map[int]model.Artwork
+	searchErr      error
+	userErr        error
+	getWorkErr     error
+	lastSearchTags []string
+	lastSearchArgs struct {
+		match    string
+		maxPages int
+		maxItems int
+	}
+	userCalls     []int
+	lastUserLimit struct{ maxPages, maxItems int }
+}
+
+func (f *fakeSource) SearchByTags(ctx context.Context, tags []string, match string, maxPages, maxItems int) ([]model.Artwork, error) {
+	f.lastSearchTags = append([]string(nil), tags...)
+	f.lastSearchArgs.match = match
+	f.lastSearchArgs.maxPages = maxPages
+	f.lastSearchArgs.maxItems = maxItems
+	if f.searchErr != nil {
+		return nil, f.searchErr
+	}
+	return append([]model.Artwork(nil), f.searchWorks...), nil
+}
+
+func (f *fakeSource) UserIllusts(ctx context.Context, authorID, maxPages, maxItems int) ([]model.Artwork, error) {
+	f.userCalls = append(f.userCalls, authorID)
+	f.lastUserLimit.maxPages = maxPages
+	f.lastUserLimit.maxItems = maxItems
+	if f.userErr != nil {
+		return nil, f.userErr
+	}
+	return append([]model.Artwork(nil), f.userWorks[authorID]...), nil
+}
+
+func (f *fakeSource) GetArtwork(ctx context.Context, id int) (model.Artwork, error) {
+	if f.getWorkErr != nil {
+		return model.Artwork{}, f.getWorkErr
+	}
+	a, ok := f.worksByID[id]
+	if !ok {
+		return model.Artwork{}, errors.New("artwork not found")
+	}
+	return a, nil
+}
+
+type fakeDownloader struct {
+	mu        sync.Mutex
+	urls      []string
+	failURLs  map[string]int
+	delay     time.Duration
+	active    int
+	maxActive int
+}
+
+func (f *fakeDownloader) Download(ctx context.Context, rawURL, destPath string) error {
+	f.mu.Lock()
+	if f.failURLs[rawURL] > 0 {
+		f.failURLs[rawURL]--
+		f.mu.Unlock()
+		return errors.New("download failed")
+	}
+	f.urls = append(f.urls, rawURL)
+	delay := f.delay
+	f.active++
+	if f.active > f.maxActive {
+		f.maxActive = f.active
+	}
+	f.mu.Unlock()
+	if delay > 0 {
+		time.Sleep(delay)
+	}
+	f.mu.Lock()
+	f.active--
+	f.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(destPath, []byte("data:"+rawURL), 0o644)
+}
+
+func makeArt(id int, tags ...string) model.Artwork {
+	a := model.Artwork{
+		ID:            id,
+		Title:         fmt.Sprintf("T%d", id),
+		Author:        "Author",
+		AuthorID:      5,
+		URL:           fmt.Sprintf("https://www.pixiv.net/artworks/%d", id),
+		BookmarkCount: 1000,
+		ViewCount:     5000,
+		Pages: []model.Page{{
+			PhotoURL:    fmt.Sprintf("https://img.example/%d_p1.jpg", id),
+			OriginalURL: fmt.Sprintf("https://img.example/%d_p1_orig.jpg", id),
+		}},
+	}
+	for _, name := range tags {
+		a.Tags = append(a.Tags, model.Tag{Name: name})
+	}
+	return a
+}
+
+type testEnv struct {
+	svc      *Service
+	cfg      *config.Config
+	msg      *fakeMessenger
+	src      *fakeSource
+	dl       *fakeDownloader
+	hist     *history.Store
+	settings *settings.Store
+	presets  string
+	dir      string
+}
+
+func newTestEnv(t *testing.T, cfgJSON string) *testEnv {
+	t.Helper()
+	dir := t.TempDir()
+	presetsPath := filepath.Join(dir, "presets.json")
+	if err := os.WriteFile(presetsPath, []byte(cfgJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadPresets(presetsPath)
+	if err != nil {
+		t.Fatalf("LoadPresets: %v", err)
+	}
+	hist, err := history.Load(filepath.Join(dir, "history.json"))
+	if err != nil {
+		t.Fatalf("history.Load: %v", err)
+	}
+	st, err := settings.Load(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		t.Fatalf("settings.Load: %v", err)
+	}
+	msg := &fakeMessenger{}
+	src := &fakeSource{}
+	dl := &fakeDownloader{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := NewService(cfg, presetsPath, 100, hist, st, src, msg, dl, logger)
+	svc.searchCacheTTL = 0 // deterministic tests; dedicated cache test enables it
+	t.Cleanup(svc.CleanupPendingTemps)
+	return &testEnv{svc: svc, cfg: cfg, msg: msg, src: src, dl: dl, hist: hist, settings: st, presets: presetsPath, dir: dir}
+}
+
+func adminMsg(text string) *telegram.Message {
+	return &telegram.Message{
+		MessageID: 1,
+		From:      &telegram.User{ID: 100},
+		Chat:      telegram.Chat{ID: 100},
+		Text:      text,
+	}
+}
+
+const baseCfg = `{
+  "defaults": {"min_bookmarks": 0},
+  "presets": {
+    "风景": {"description": "风景预设", "tags": ["風景"]}
+  }
+}`
+
+func TestAuthHelpIdPresets(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	ctx := context.Background()
+
+	// non-admin ignored
+	other := adminMsg("/help")
+	other.From.ID = 999
+	if err := env.svc.HandleMessage(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.msg.messages) != 0 {
+		t.Fatalf("non-admin should be ignored, got %v", env.msg.messages)
+	}
+
+	_ = env.svc.HandleMessage(ctx, adminMsg("/help"))
+	if !strings.Contains(env.msg.lastMessage(), "/pick") {
+		t.Fatalf("help=%q", env.msg.lastMessage())
+	}
+	_ = env.svc.HandleMessage(ctx, adminMsg("/id"))
+	if !strings.Contains(env.msg.lastMessage(), "100") {
+		t.Fatalf("id=%q", env.msg.lastMessage())
+	}
+	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	out := env.msg.lastMessage()
+	if !strings.Contains(out, "风景") || !strings.Contains(out, "风景预设") || !strings.Contains(out, "标签: 風景") {
+		t.Fatalf("presets=%q", out)
+	}
+}
+
+func TestPickPhotoModeCaptionHistory(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	ctx := context.Background()
+	ok1 := makeArt(1, "風景")
+	badMale := makeArt(2, "風景", "男の子")
+	badNSFW := makeArt(3, "風景")
+	badNSFW.XRestrict = 1
+	env.src.searchWorks = []model.Artwork{ok1, badMale, badNSFW}
+
+	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @风景")); err != nil {
+		t.Fatal(err)
+	}
+	if len(env.msg.messages) != 1 || len(env.msg.replies) != 1 || env.msg.replies[0] != 1001 {
+		t.Fatalf("expected one feedback reply under artwork message: msgs=%v replies=%v", env.msg.messages, env.msg.replies)
+	}
+	if !strings.Contains(env.msg.messages[0], ">T1<") || !strings.Contains(env.msg.messages[0], "查询: 風景") ||
+		!strings.Contains(env.msg.messages[0], "候选: 3 → 过滤: 2 → 可用: 1") || !strings.Contains(env.msg.messages[0], "发送: 1 页") {
+		t.Fatalf("unexpected feedback: %q", env.msg.messages[0])
+	}
+	recs := env.msg.records()
+	if len(recs) != 1 || recs[0].kind != "photo" || recs[0].chatID != 100 {
+		t.Fatalf("unexpected records: %+v", recs)
+	}
+	if !strings.Contains(recs[0].caption, "T1") || !strings.Contains(recs[0].caption, "https://www.pixiv.net/artworks/1") {
+		t.Fatalf("caption=%q", recs[0].caption)
+	}
+	if _, ok := env.hist.LastSent(1); !ok {
+		t.Fatal("sent artwork should be recorded in history")
+	}
+	if _, ok := env.hist.LastSent(2); ok {
+		t.Fatal("filtered artwork must not be recorded")
+	}
+	if strings.Join(env.src.lastSearchTags, ",") != "風景" || env.src.lastSearchArgs.match != "and" ||
+		env.src.lastSearchArgs.maxPages != 5 || env.src.lastSearchArgs.maxItems != 500 {
+		t.Fatalf("unexpected search call: tags=%v args=%+v", env.src.lastSearchTags, env.src.lastSearchArgs)
+	}
+}
+
+func TestPickDocumentModeMultiPageOrderAndCaption(t *testing.T) {
+	cfg := `{
+	  "defaults": {"min_bookmarks": 0},
+	  "presets": {
+	    "文档": {"tags": ["風景"], "send": "document", "caption": "{id}-{index}-{pages}-{title}"}
+	  }
+	}`
+	env := newTestEnv(t, cfg)
+	art := makeArt(10, "風景")
+	art.Pages = []model.Page{
+		{PhotoURL: "https://img.example/10_p1.jpg", OriginalURL: "https://img.example/10_p1_orig.jpg"},
+		{PhotoURL: "https://img.example/10_p2.png", OriginalURL: "https://img.example/10_p2_orig.png"},
+	}
+	env.src.searchWorks = []model.Artwork{art}
+	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Send = settings.SendDocument; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @文档")); err != nil {
+		t.Fatal(err)
+	}
+	recs := env.msg.records()
+	if len(recs) != 1 || recs[0].kind != "album_document" {
+		t.Fatalf("multi-page doc mode should send one document album, got %+v", recs)
+	}
+	if recs[0].caption != "10-1-2-T10" {
+		t.Fatalf("album caption=%q", recs[0].caption)
+	}
+	if len(recs[0].items) != 2 || recs[0].items[0].Kind != "document" || recs[0].items[1].Kind != "document" ||
+		recs[0].items[0].FileName != "10_p1.jpg" || recs[0].items[1].FileName != "10_p2.png" {
+		t.Fatalf("album items=%+v", recs[0].items)
+	}
+	if env.msg.albumCall != 1 || env.msg.photoCall != 0 || env.msg.docCall != 0 {
+		t.Fatalf("calls album=%d photo=%d doc=%d", env.msg.albumCall, env.msg.photoCall, env.msg.docCall)
+	}
+	// document mode downloads original URLs, not large/photo URLs
+	joined := strings.Join(env.dl.urls, ",")
+	if !strings.Contains(joined, "10_p1_orig.jpg") || !strings.Contains(joined, "10_p2_orig.png") || strings.Contains(joined, "10_p1.jpg") {
+		t.Fatalf("doc mode downloaded urls=%v", env.dl.urls)
+	}
+	if len(env.msg.messages) != 1 || !strings.Contains(env.msg.messages[0], "发送: 2 页") {
+		t.Fatalf("feedback=%v", env.msg.messages)
+	}
+	if _, ok := env.hist.LastSent(10); !ok {
+		t.Fatal("artwork should be recorded once at least one page sent")
+	}
+}
+
+func TestDedupeAndOldestFallback(t *testing.T) {
+	cfg := `{"defaults":{"min_bookmarks":0,"dedupe_days":30},"presets":{"p":{"tags":["a"]}}}`
+	env := newTestEnv(t, cfg)
+	a1 := makeArt(1, "a")
+	a2 := makeArt(2, "a")
+	env.src.searchWorks = []model.Artwork{a1}
+	ctx := context.Background()
+
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	// Only sent artwork is recent -> fallback repeats oldest/only recent candidate.
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	if len(env.msg.records()) != 2 {
+		t.Fatalf("fallback repeat should send again, got %d sends", len(env.msg.records()))
+	}
+	if !strings.Contains(env.msg.lastMessage(), "（重发）") {
+		t.Fatalf("fallback repeat feedback should be marked: %q", env.msg.lastMessage())
+	}
+
+	// Now add an unseen candidate: eligible pool has 1 >= num 1, must pick it instead of recent a1.
+	env.src.searchWorks = []model.Artwork{a1, a2}
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	recs := env.msg.records()
+	last := recs[len(recs)-1]
+	if !strings.Contains(last.caption, "T2") {
+		t.Fatalf("unseen candidate T2 should be picked, last caption=%q", last.caption)
+	}
+	if strings.Contains(env.msg.lastMessage(), "（重发）") {
+		t.Fatalf("unseen candidate feedback should not be marked: %q", env.msg.lastMessage())
+	}
+}
+
+func TestEmptyFilteredAndSourceErrorsReplyReasons(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	ctx := context.Background()
+
+	env.src.searchWorks = nil
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	if !strings.Contains(env.msg.lastMessage(), "未找到候选作品") {
+		t.Fatalf("empty reply=%q", env.msg.lastMessage())
+	}
+
+	env.msg.messages = nil
+	env.src.searchWorks = []model.Artwork{makeArt(2, "風景", "男性")}
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	if !strings.Contains(env.msg.lastMessage(), "无合格候选") {
+		t.Fatalf("filtered reply=%q", env.msg.lastMessage())
+	}
+
+	env.msg.messages = nil
+	env.src.searchErr = errors.New("boom")
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	if !strings.Contains(env.msg.lastMessage(), "抽取失败") || !strings.Contains(env.msg.lastMessage(), "boom") {
+		t.Fatalf("error reply=%q", env.msg.lastMessage())
+	}
+
+	env.msg.messages = nil
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @不存在"))
+	if !strings.Contains(env.msg.lastMessage(), "没有预设") {
+		t.Fatalf("missing preset reply=%q", env.msg.lastMessage())
+	}
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景 num=0"))
+	if !strings.Contains(env.msg.lastMessage(), "参数错误") {
+		t.Fatalf("bad override reply=%q", env.msg.lastMessage())
+	}
+}
+
+func TestPickTagOverrides(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	ok := makeArt(1, "風景", "星空")
+	excluded := makeArt(2, "風景", "星空", "漫画")
+	missing := makeArt(3, "風景")
+	env.src.searchWorks = []model.Artwork{ok, excluded, missing}
+	// preset AND tag 風景 + command +星空 -> only artworks with both; -漫画 excludes second.
+	_ = env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景 +星空 -漫画"))
+	recs := env.msg.records()
+	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T1") {
+		t.Fatalf("overrides produced %+v", recs)
+	}
+}
+
+func TestPickAuthorOverrideUnionAndFilter(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	a1 := makeArt(1, "風景")
+	a2 := makeArt(2, "other")
+	env.src.userWorks = map[int][]model.Artwork{
+		123: {a1},
+		456: {a1, a2},
+	}
+	_ = env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景 author=123,456"))
+	if len(env.src.userCalls) != 2 || env.src.userCalls[0] != 123 || env.src.userCalls[1] != 456 {
+		t.Fatalf("userCalls=%v", env.src.userCalls)
+	}
+	// Both fetched, union deduped; include tag 風景 filters a2 -> only a1.
+	recs := env.msg.records()
+	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T1") {
+		t.Fatalf("author override records=%+v", recs)
+	}
+}
+
+func TestHotReloadSuccessAndFailureKeepsOldConfig(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	ctx := context.Background()
+	last := presetFingerprint(env.presets)
+
+	if err := os.WriteFile(env.presets, []byte(`{"defaults":{"min_bookmarks":0},"presets":{"新预设":{"tags":["新"]}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	last = env.svc.presetsChanged(last)
+	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	if !strings.Contains(env.msg.lastMessage(), "新预设") {
+		t.Fatalf("new preset missing after hot reload: %q", env.msg.lastMessage())
+	}
+
+	if err := os.WriteFile(env.presets, []byte("{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	last = env.svc.presetsChanged(last)
+	// old config still works
+	env.src.searchWorks = []model.Artwork{makeArt(1, "新")}
+	env.msg.messages = nil
+	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @新预设"))
+	if len(env.msg.records()) != 1 {
+		t.Fatalf("old preset should still work after failed hot reload")
+	}
+
+	if err := os.WriteFile(env.presets, []byte(`{"defaults":{"min_bookmarks":0},"presets":{"修复":{"tags":["新"]}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	last = env.svc.presetsChanged(last)
+	env.msg.messages = nil
+	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	if !strings.Contains(env.msg.lastMessage(), "修复") {
+		t.Fatalf("fixed preset missing after hot reload: %q", env.msg.lastMessage())
+	}
+}
+
+func TestScheduledTargetPartialFailureAndDedupe(t *testing.T) {
+	cfg := `{
+	  "defaults": {"min_bookmarks": 0},
+	  "presets": {
+	    "定时": {"authors": [123], "target_chat_id": 999, "schedule": "1h", "num": 1}
+	  }
+	}`
+	env := newTestEnv(t, cfg)
+	art := makeArt(20, "風景")
+	art.Pages = []model.Page{
+		{PhotoURL: "https://img.example/20_p1.jpg", OriginalURL: "https://img.example/20_p1_orig.jpg"},
+		{PhotoURL: "https://img.example/20_p2.jpg", OriginalURL: "https://img.example/20_p2_orig.jpg"},
+	}
+	env.src.userWorks = map[int][]model.Artwork{123: {art}}
+	// page 1 download fails twice (initial + retry) -> skipped; page 2 still sends as single photo.
+	env.dl.failURLs = map[string]int{"https://img.example/20_p1_orig.jpg": 2}
+	env.svc.runScheduledPreset("定时")
+	recs := env.msg.records()
+	if len(recs) != 1 || recs[0].chatID != 999 || recs[0].kind != "photo" || !strings.Contains(recs[0].caption, "T20") {
+		t.Fatalf("scheduled partial failure records=%+v", recs)
+	}
+	if env.msg.photoCall != 1 || env.msg.albumCall != 0 {
+		t.Fatalf("page1 skipped after retry, page2 single photo: photoCalls=%d albumCalls=%d", env.msg.photoCall, env.msg.albumCall)
+	}
+	if len(env.msg.messages) != 0 {
+		t.Fatalf("scheduled runs must not send feedback messages: %v", env.msg.messages)
+	}
+	if _, ok := env.hist.LastSent(20); !ok {
+		t.Fatal("artwork with at least one sent page must be recorded")
+	}
+
+	// With an unseen candidate available, the scheduled run must pick it instead of repeating artwork 20.
+	env.src.userWorks[123] = []model.Artwork{art, makeArt(21, "風景")}
+	env.msg.photoHook = nil
+	env.svc.runScheduledPreset("定时")
+	recs = env.msg.records()
+	if len(recs) != 2 || !strings.Contains(recs[1].caption, "T21") {
+		t.Fatalf("dedupe should pick unseen T21 in scheduled run, records=%+v", recs)
+	}
+}
+
+func TestScheduledDefaultTargetAndSchedulerLifecycle(t *testing.T) {
+	cfg := `{
+	  "defaults": {"min_bookmarks": 0},
+	  "presets": {
+	    "默认目标": {"tags": ["a"], "schedule": "1h"}
+	  }
+	}`
+	env := newTestEnv(t, cfg)
+	env.src.searchWorks = []model.Artwork{makeArt(30, "a")}
+	env.svc.runScheduledPreset("默认目标")
+	recs := env.msg.records()
+	if len(recs) != 1 || recs[0].chatID != 100 {
+		t.Fatalf("default target should be admin id 100: %+v", recs)
+	}
+
+	if err := env.svc.StartScheduler(); err != nil {
+		t.Fatalf("StartScheduler: %v", err)
+	}
+	if n := env.svc.NextScheduledCount(); n != 1 {
+		t.Fatalf("scheduled entries=%d want 1", n)
+	}
+	env.svc.StopScheduler()
+	if n := env.svc.NextScheduledCount(); n != 0 {
+		t.Fatalf("after stop entries=%d want 0", n)
+	}
+}

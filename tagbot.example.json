@@ -1,0 +1,32 @@
+{
+  "timezone": "Asia/Shanghai",
+  "defaults": {
+    "match": "and",
+    "max_pages": 20,
+    "max_items": 500,
+    "exclude_ai": true,
+    "dedupe_days": 30
+  },
+  "caption": "<b><a href=\"{url}\">{title}</a></b>\n作者: <a href=\"https://www.pixiv.net/users/{author_id}\">{author}</a>\n{hashtags}",
+  "presets": {
+    "风景": {
+      "description": "按标签筛选风景",
+      "tags": ["風景"]
+    },
+    "星空": {
+      "description": "OR 标签示例，排除漫画",
+      "tags": ["星空", "星景"],
+      "match": "or",
+      "exclude_tags": ["漫画"]
+    },
+    "某画师": {
+      "description": "按作者 ID 筛选，并每天定时推送",
+      "authors": [12345678],
+      "tags": ["オリジナル"],
+      "exclude_ai": true,
+      "schedule": "1d",
+      "target_chat_id": 123456789,
+      "caption": "<b>{title}</b> by {author}\n{url}"
+    }
+  }
+}

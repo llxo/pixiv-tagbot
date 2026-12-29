@@ -1,0 +1,244 @@
+{
+  "common": {
+    "none": "なし",
+    "cancel": "キャンセル",
+    "cancelled": "キャンセルしました"
+  },
+  "lang": {
+    "command_desc": "表示言語を切り替える",
+    "panel": {
+      "title": "言語",
+      "prompt": "表示言語を選択してください"
+    },
+    "switched": "言語を切り替えました：{{.Name}}",
+    "unsupported": "未対応の言語です：{{.Lang}}（zh、ja、en が利用可能）",
+    "usage": "使い方: /lang [zh|ja|en]"
+  },
+  "cmd": {
+    "desc": {
+      "pick": "タグまたはプリセットで作品を抽選して送信",
+      "settings": "設定パネルを開く",
+      "schedule": "プリセットの定期送信を設定・確認",
+      "save": "直前の検索をプリセットとして保存",
+      "presets": "プリセットの確認・管理",
+      "refresh": "候補キャッシュを消去して再検索",
+      "tagdict": "タグ学習辞書の確認・再構築",
+      "chat_id": "現在の chat_id を表示",
+      "help": "ヘルプ",
+      "lang": "表示言語を切り替える"
+    }
+  },
+  "help": {
+    "text": "タグを送信すると作品を抽選します。または：\n/pick タグ | /pick @プリセット | /pick（もう一枚）\n⚙️ 設定（/settings）· /schedule 名前 1h（1m/1h/1d、off で解除）\n/save [名前] · /presets · /refresh · /id · /tagdict · /lang"
+  },
+  "service": {
+    "cancelled": "キャンセルしました",
+    "fill_failed": "原画の補完に失敗しました: {{.Err}}",
+    "schedule_cancel_failed": "定期送信の解除に失敗しました: {{.Err}}",
+    "schedule_cancelled_reload_failed": "定期送信を解除しましたが、再読み込みに失敗しました: {{.Err}}",
+    "schedule_cancelled": "@{{.Name}} の定期送信を解除しました",
+    "schedule_invalid": "無効なスケジュールです: {{.Err}}",
+    "save_failed": "保存に失敗しました: {{.Err}}",
+    "schedule_saved_reload_failed": "スケジュールを保存しましたが、再読み込みに失敗しました: {{.Err}}",
+    "schedule_set": "@{{.Name}} の定期送信を設定しました: {{.Expr}}、次回: {{.Next}}",
+    "rename_failed": "名前の変更に失敗しました: {{.Err}}",
+    "rename_reload_failed": "プリセット名を変更しましたが、再読み込みに失敗しました: {{.Err}}",
+    "renamed": "@{{.Old}} を @{{.New}} に改名しました",
+    "rename_unchanged": "プリセットは @{{.Name}} のままです",
+    "settings_save_failed": "設定の保存に失敗しました: {{.Err}}",
+    "cache_cleared": "候補キャッシュを消去しました（{{.Count}} 件）。次回は再検索します",
+    "preset_name_missing": "プリセット名がありません",
+    "preset_not_found": "プリセット @{{.Name}} はありません",
+    "param_error": "引数エラー: {{.Err}}",
+    "need_query": "タグまたは author= を1つ以上指定してください（例：百合）",
+    "invalid_params": "引数が無効です: {{.Err}}",
+    "no_last_query": "前回の検索はまだありません",
+    "pick_failed": "抽選に失敗しました: {{.Err}}",
+    "send_failed": "送信に失敗しました",
+    "not_sent": "画像を送信できませんでした: {{.Reason}}",
+    "partial_selected": "候補が不足しているため {{.Selected}}/{{.Total}} 件のみ抽選しました",
+    "save_usage": "使い方: /save [名前]",
+    "invalid_preset_name": "プリセット名が無効です",
+    "save_reload_failed": "プリセットを書き込みましたが、再読み込みに失敗しました: {{.Err}}",
+    "scheduler_failed": "プリセットは保存されましたが、定期送信の再構築に失敗しました: {{.Err}}",
+    "saved": "@{{.Name}} を保存しました",
+    "updated": "@{{.Name}} を更新しました",
+    "reason": {
+      "no_candidates": "候補作品が見つかりません",
+      "all_filtered": "条件を満たす候補がありません（取得 {{.Fetched}} 件、すべて除外）",
+      "no_eligible": "利用可能な候補がありません",
+      "send_failed_count": {
+        "other": "送信に失敗しました（{{.Count}} 件失敗）"
+      }
+    },
+    "delivery": {
+      "both": "送信: 通常画像 {{.Photos}} ページ + 原画 {{.Docs}} ページ",
+      "both_failed": "（失敗: 通常画像 {{.Photos}} ページ、原画 {{.Docs}} ページ）",
+      "pages": {
+        "other": "送信: {{.Count}} ページ"
+      },
+      "pages_failed": {
+        "other": "、失敗: {{.Count}} ページ"
+      }
+    },
+    "type": {
+      "illust": "イラスト",
+      "manga": "漫画",
+      "ugoira": "アニメ",
+      "unknown": "不明"
+    }
+  },
+  "query": {
+    "tags": "タグ: {{.Value}}",
+    "authors": "作者: {{.Value}}",
+    "exclude": "除外: {{.Value}}",
+    "none": "（なし）"
+  },
+  "feedback": {
+    "author_pages": {
+      "other": "作者: <a href=\"{{.AuthorURL}}\">{{.Author}}</a> · {{.Type}} · {{.Pages}} ページ"
+    },
+    "bookmarks_views": "ブックマーク {{.Bookmarks}} · 閲覧 {{.Views}}",
+    "rating_ai": "レーティング {{.Rating}} · AI {{.AI}}",
+    "query_line": "検索: {{.Query}} | 除外: {{.Exclude}}",
+    "candidates": "候補: {{.Fetched}} → 除外: {{.Filtered}} → 利用可能: {{.Eligible}}{{.Mark}}",
+    "repeated": "（再送信）",
+    "rating_allages": "全年齢",
+    "yes": "はい",
+    "no": "いいえ",
+    "buttons": {
+      "publish": "チャンネルへ送信",
+      "sent": "送信済み",
+      "view": "元の投稿を見る",
+      "again": "もう一枚"
+    }
+  },
+  "preset": {
+    "title": "プリセット",
+    "empty": "プリセットはまだありません。まず作品を抽選し /save で保存してください",
+    "rename_btn": "名前変更",
+    "schedule_btn": "スケジュール",
+    "delete_btn": "削除",
+    "list_changed": "一覧が変更されたため更新しました",
+    "rename_prompt": "@<b>{{.Name}}</b> の新しい名前を返信してください（空白と @ は使用不可）",
+    "schedule_prompt": "@<b>{{.Name}}</b> の定期送信間隔を返信してください（例: <code>1h</code>、1m/1h/1d 対応、off で解除）",
+    "deleted": "@{{.Name}} を削除しました",
+    "delete_failed": "削除に失敗しました: {{.Err}}",
+    "delete_reload_failed": "プリセットを削除しましたが、再読み込みに失敗しました: {{.Err}}"
+  },
+  "schedule": {
+    "usage": "使い方: /schedule 名前 1h（1m/1h/1d、例: 1h30m）または /schedule 名前 off で解除",
+    "no_preset": "プリセット @{{.Name}} はありません。先に /save で保存してください",
+    "cancel_failed": "解除に失敗しました: {{.Err}}",
+    "cancel_reload_failed": "定期送信を解除しましたが、再読み込みに失敗しました: {{.Err}}",
+    "cancelled": "@{{.Name}} の定期送信を解除しました",
+    "invalid": "無効なスケジュールです: {{.Err}}",
+    "save_failed": "保存に失敗しました: {{.Err}}",
+    "saved_reload_failed": "スケジュールを保存しましたが、再読み込みに失敗しました: {{.Err}}",
+    "set": "@{{.Name}} の定期送信を設定しました: <code>{{.Expr}}</code>、次回: <code>{{.Next}}</code>",
+    "list_title": "<b>定期送信</b>",
+    "next_suffix": " → 次回 {{.Next}}",
+    "entry": "<b>{{.Name}}</b>: <code>{{.Schedule}}</code>{{.Next}}",
+    "empty": "定期送信はありません"
+  },
+  "settings": {
+    "title": "設定",
+    "send": {
+      "photo": "通常画像",
+      "document": "原画ドキュメント",
+      "both": "両方"
+    },
+    "nsfw": {
+      "off": "全年齢",
+      "r18": "R18 許可",
+      "all": "すべて"
+    },
+    "nsfw_short": {
+      "off": "全年齢",
+      "r18": "R18",
+      "all": "すべて"
+    },
+    "ai": {
+      "exclude": "AI を除外",
+      "allow": "AI を許可",
+      "value_exclude": "除外",
+      "value_allow": "許可"
+    },
+    "type": {
+      "only_illust": "イラストのみ",
+      "illust_manga": "イラストと漫画"
+    },
+    "unlimited": "無制限",
+    "weight": {
+      "bookmarks": "ブックマーク優先",
+      "views": "閲覧数優先",
+      "uniform": "均等ランダム"
+    },
+    "weight_short": {
+      "bookmarks": "ブックマーク",
+      "views": "閲覧数",
+      "uniform": "均等"
+    },
+    "add_exclude": "➕ 除外を追加",
+    "close": "閉じる",
+    "closed": "保存しました",
+    "exclude_prompt": "除外するタグを返信してください",
+    "panel_html": "<h4>設定</h4>\n<p>送信形式：<b>{{.Send}}</b><br/>枚数：<b>{{.Num}}</b><br/>レーティング：<b>{{.NSFW}}</b><br/>AI：<b>{{.AI}}</b><br/>種類：<b>{{.Type}}</b><br/>最低ブックマーク：<b>{{.Min}}</b><br/>最大ページ数：<b>{{.Limit}}</b><br/>重み：<b>{{.Weight}}</b><br/>デフォルト除外：{{.Exclude}}</p>"
+  },
+  "tagdict": {
+    "title": "タグ学習",
+    "disabled": "タグ学習は無効です",
+    "stats": "<p>検索マッピング：<b>{{.Queries}}</b> 件<br/>ヒット回数：<b>{{.Hits}}</b> 回<br/>作品タグ：<b>{{.Tags}}</b> 件<br/>現在の辞書：<b>{{.Dict}}</b> 件</p>",
+    "download_btn": "辞書をダウンロード",
+    "rebuild_btn": "辞書を再構築",
+    "restore_btn": "辞書を復元",
+    "rebuild_failed": "再構築に失敗しました: {{.Err}}",
+    "restore_failed": "復元に失敗しました: {{.Err}}",
+    "usage": "使い方: /tagdict（パネルを開く）",
+    "no_path": "タグ辞書のパスが設定されていません",
+    "rebuilt": "辞書を再構築しました：{{.Total}} 件のマッピング（未学習の中国語は原文で検索）",
+    "regenerate_reload_failed": "{{.Total}} 件のマッピングを生成しましたが、辞書の再読み込みに失敗しました: {{.Err}}",
+    "restored": "辞書を復元しました：{{.Total}} 件のマッピング",
+    "download_failed": "辞書のダウンロードに失敗しました: {{.Err}}",
+    "downloaded": "辞書をダウンロードしました：{{.Total}} 件のマッピング",
+    "download_reload_failed": "{{.Total}} 件をダウンロードしましたが、辞書の再読み込みに失敗しました: {{.Err}}",
+    "restore_reload_failed": "{{.Total}} 件を復元しましたが、辞書の再読み込みに失敗しました: {{.Err}}"
+  },
+  "publish": {
+    "expired": "<p>この作品は処理済みか期限切れです</p>",
+    "sending": "チャンネルへ送信中…",
+    "failed": "チャンネルへの送信に失敗しました: {{.Err}}",
+    "no_channel": "チャンネルが設定されていません",
+    "tempdir_failed": "一時ディレクトリの作成に失敗しました: {{.Err}}",
+    "download_failed": {
+      "other": "原画のダウンロードに失敗しました（{{.Count}} ページ）"
+    },
+    "channel_send_failed": {
+      "other": "チャンネルへの送信に失敗しました（{{.Count}} ページ）"
+    },
+    "request_failed": "{{.URL}} へのリクエストに失敗しました: {{.Err}}",
+    "request_status_failed": "{{.URL}} へのリクエストに失敗しました: HTTP {{.Status}}",
+    "read_page_failed": "ページの読み込みに失敗しました: {{.Err}}",
+    "artwork_id_not_found": "作品 ID が見つかりません",
+    "comment_unavailable": "コメント欄が利用できません",
+    "comment_wrong_group": "コメント欄が現在の討論グループに属していません",
+    "no_comment_group": "コメントグループが設定されていません",
+    "wrong_channel_link": "チャンネルリンクが現在のチャンネルではありません",
+    "send_original_failed": {
+      "other": "原画の送信に失敗しました（{{.Count}} ページ）"
+    }
+  },
+  "parse": {
+    "empty_tag": "タグは空にできません",
+    "empty_group_tag": "タググループ {{.Raw}} に空のタグがあります",
+    "missing_tag_after": "引数 {{.Arg}} の後にタグがありません",
+    "empty_exclude": "除外タグは空にできません",
+    "missing_value": "引数 {{.Key}} に値がありません",
+    "unsupported_param": "⚙️ 設定 で変更してください。引数 {{.Key}} は未対応です",
+    "invalid_author_id": "author に無効なユーザー ID が含まれています: {{.ID}}",
+    "empty_author": "author は空にできません"
+  },
+  "caption": {
+    "default": "<b><a href=\"{url}\">{title}</a></b>\n作者: <a href=\"https://www.pixiv.net/users/{author_id}\">{author}</a>\n{hashtags}"
+  }
+}
