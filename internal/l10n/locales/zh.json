@@ -55,7 +55,7 @@
     "no_last_query": "还没有上次查询",
     "pick_failed": "抽取失败: {{.Err}}",
     "send_failed": "发送失败",
-    "not_sent": "未发送图片: {{.Reason}}",
+    "not_sent": "未发送图片\n{{.Reason}}",
     "artwork_link": "作品链接: {{.URL}}",
     "partial_selected": "候选不足，仅抽取到 {{.Selected}}/{{.Total}} 个作品",
     "save_usage": "用法: /save [名称]",

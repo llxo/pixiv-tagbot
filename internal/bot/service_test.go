@@ -556,7 +556,7 @@ func TestPickPhotoTooBigShowsTelegramError(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := env.msg.lastMessage()
-	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "too big for a photo") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/77") {
+	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "too big for a photo") || !strings.Contains(got, "未发送图片\nTG 返回:") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/77") {
 		t.Fatalf("too-big reply=%q", got)
 	}
 }
@@ -584,7 +584,7 @@ func TestPickSkipsOversizedPhotoBeforeDownload(t *testing.T) {
 		t.Fatalf("oversized photo should not be uploaded: %+v", env.msg.records())
 	}
 	got := env.msg.lastMessage()
-	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "file is too big for a photo") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/78") {
+	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "file is too big for a photo") || !strings.Contains(got, "未发送图片\nTG 返回:") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/78") {
 		t.Fatalf("too-big reply=%q", got)
 	}
 }

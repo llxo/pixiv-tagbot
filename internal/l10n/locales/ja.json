@@ -55,7 +55,7 @@
     "no_last_query": "前回の検索はまだありません",
     "pick_failed": "抽選に失敗しました: {{.Err}}",
     "send_failed": "送信に失敗しました",
-    "not_sent": "画像を送信できませんでした: {{.Reason}}",
+    "not_sent": "画像を送信できませんでした\n{{.Reason}}",
     "artwork_link": "作品リンク: {{.URL}}",
     "partial_selected": "候補が不足しているため {{.Selected}}/{{.Total}} 件のみ抽選しました",
     "save_usage": "使い方: /save [名前]",

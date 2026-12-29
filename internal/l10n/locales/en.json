@@ -55,7 +55,7 @@
     "no_last_query": "No previous query yet",
     "pick_failed": "Pick failed: {{.Err}}",
     "send_failed": "Send failed",
-    "not_sent": "No image sent: {{.Reason}}",
+    "not_sent": "No image sent\n{{.Reason}}",
     "artwork_link": "Artwork link: {{.URL}}",
     "partial_selected": "Not enough candidates: picked only {{.Selected}}/{{.Total}} artworks",
     "save_usage": "Usage: /save [name]",
