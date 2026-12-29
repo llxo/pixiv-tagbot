@@ -56,6 +56,7 @@
     "pick_failed": "抽選に失敗しました: {{.Err}}",
     "send_failed": "送信に失敗しました",
     "not_sent": "画像を送信できませんでした: {{.Reason}}",
+    "artwork_link": "作品リンク: {{.URL}}",
     "partial_selected": "候補が不足しているため {{.Selected}}/{{.Total}} 件のみ抽選しました",
     "save_usage": "使い方: /save [名前]",
     "invalid_preset_name": "プリセット名が無効です",
@@ -67,7 +68,7 @@
       "no_candidates": "候補作品が見つかりません",
       "all_filtered": "条件を満たす候補がありません（取得 {{.Fetched}} 件、すべて除外）",
       "no_eligible": "利用可能な候補がありません",
-      "image_too_big": "画像が大きすぎます: {{.URL}}",
+      "telegram_error": "TG の応答: {{.Err}}",
       "send_failed_count": {
         "other": "送信に失敗しました（{{.Count}} 件失敗）"
       }

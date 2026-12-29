@@ -56,6 +56,7 @@
     "pick_failed": "抽取失败: {{.Err}}",
     "send_failed": "发送失败",
     "not_sent": "未发送图片: {{.Reason}}",
+    "artwork_link": "作品链接: {{.URL}}",
     "partial_selected": "候选不足，仅抽取到 {{.Selected}}/{{.Total}} 个作品",
     "save_usage": "用法: /save [名称]",
     "invalid_preset_name": "预设名无效",
@@ -67,7 +68,7 @@
       "no_candidates": "未找到候选作品",
       "all_filtered": "无合格候选（共拉取 {{.Fetched}} 个，全部被过滤）",
       "no_eligible": "无可用候选",
-      "image_too_big": "图片过大: {{.URL}}",
+      "telegram_error": "TG 返回: {{.Err}}",
       "send_failed_count": {
         "other": "发送失败（{{.Count}} 项失败）"
       }

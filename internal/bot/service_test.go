@@ -546,7 +546,7 @@ func TestEmptyFilteredAndSourceErrorsReplyReasons(t *testing.T) {
 	}
 }
 
-func TestPickPhotoTooBigReportsImageTooLargeWithURL(t *testing.T) {
+func TestPickPhotoTooBigShowsTelegramError(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
 	env.src.searchWorks = []model.Artwork{makeArt(77, "風景")}
 	env.msg.photoHook = func(call int, caption string) error {
@@ -556,7 +556,7 @@ func TestPickPhotoTooBigReportsImageTooLargeWithURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := env.msg.lastMessage()
-	if !strings.Contains(got, "图片过大") || !strings.Contains(got, "https://www.pixiv.net/artworks/77") {
+	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "too big for a photo") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/77") {
 		t.Fatalf("too-big reply=%q", got)
 	}
 }
@@ -584,7 +584,7 @@ func TestPickSkipsOversizedPhotoBeforeDownload(t *testing.T) {
 		t.Fatalf("oversized photo should not be uploaded: %+v", env.msg.records())
 	}
 	got := env.msg.lastMessage()
-	if !strings.Contains(got, "图片过大") || !strings.Contains(got, "https://www.pixiv.net/artworks/78") {
+	if !strings.Contains(got, "TG 返回:") || !strings.Contains(got, "file is too big for a photo") || !strings.Contains(got, "\n作品链接: https://www.pixiv.net/artworks/78") {
 		t.Fatalf("too-big reply=%q", got)
 	}
 }
@@ -603,16 +603,16 @@ func TestSendDownloadedSkipsOversizedPhotoUpload(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	sent, failed, msgID, tooBig := env.svc.sendDownloaded(context.Background(), 100, makeArt(88), config.ResolvedPreset{}, []downloadedPage{{path: path, fileName: "88_p1.jpg"}}, "photo", false, 0)
-	if sent != 0 || failed != 1 || msgID != 0 || !tooBig {
-		t.Fatalf("got sent=%d failed=%d msgID=%d tooBig=%v", sent, failed, msgID, tooBig)
+	sent, failed, msgID, tooBig, sendErr := env.svc.sendDownloaded(context.Background(), 100, makeArt(88), config.ResolvedPreset{}, []downloadedPage{{path: path, fileName: "88_p1.jpg"}}, "photo", false, 0)
+	if sent != 0 || failed != 1 || msgID != 0 || !tooBig || sendErr == nil {
+		t.Fatalf("got sent=%d failed=%d msgID=%d tooBig=%v err=%v", sent, failed, msgID, tooBig, sendErr)
 	}
 	if len(env.msg.records()) != 0 {
 		t.Fatalf("oversized photo should not be uploaded: %+v", env.msg.records())
 	}
 }
 
-func TestPickTooBigArtworkDoesNotLoop(t *testing.T) {
+func TestPickFailedArtworkDoesNotLoop(t *testing.T) {
 	cfg := `{
 	  "defaults": {"min_bookmarks": 0, "dedupe_days": 30, "num": 1},
 	  "presets": {"百合": {"tags": ["百合"]}}
@@ -628,7 +628,7 @@ func TestPickTooBigArtworkDoesNotLoop(t *testing.T) {
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合"), makeArt(2, "百合")}
 	env.msg.photoHook = func(call int, caption string) error {
 		if strings.Contains(caption, "T1") {
-			return &telegram.APIError{Code: 400, Description: "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes"}
+			return &telegram.APIError{Code: 400, Description: "Bad Request: failed to send message #1 with the error message \"PHOTO_INVALID_DIMENSIONS\""}
 		}
 		return nil
 	}
@@ -636,8 +636,8 @@ func TestPickTooBigArtworkDoesNotLoop(t *testing.T) {
 	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(env.msg.lastMessage(), "图片过大") {
-		t.Fatalf("first pick should report too big: %q", env.msg.lastMessage())
+	if !strings.Contains(env.msg.lastMessage(), "TG 返回:") || !strings.Contains(env.msg.lastMessage(), "PHOTO_INVALID_DIMENSIONS") {
+		t.Fatalf("first pick should report TG error: %q", env.msg.lastMessage())
 	}
 	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
 		t.Fatal(err)
