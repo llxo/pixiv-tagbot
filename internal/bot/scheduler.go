@@ -2,8 +2,9 @@ package bot
 
 import (
 	"fmt"
-	"sync"
 	"time"
+
+	"github.com/robfig/cron/v3"
 
 	"pixiv-tagbot/internal/config"
 )
@@ -14,39 +15,32 @@ type intervalJob struct {
 	start    time.Time
 }
 
-// intervalScheduler runs each job repeatedly on its own fixed interval.
+// anchoredSchedule adapts a fixed interval anchored at start to cron.Schedule.
+type anchoredSchedule struct {
+	start    time.Time
+	interval time.Duration
+}
+
+func (s anchoredSchedule) Next(t time.Time) time.Time {
+	return nextScheduledRun(s.start, t, s.interval)
+}
+
+// intervalScheduler runs each job repeatedly on its own fixed interval via cron.
 type intervalScheduler struct {
-	stopOnce sync.Once
-	stopCh   chan struct{}
-	entries  []intervalJob
+	cron    *cron.Cron
+	entries []intervalJob
 }
 
 func newIntervalScheduler(entries []intervalJob, run func(string)) *intervalScheduler {
-	s := &intervalScheduler{
-		stopCh:  make(chan struct{}),
-		entries: entries,
-	}
+	c := cron.New()
 	for _, job := range entries {
-		go func(job intervalJob) {
-			timer := time.NewTimer(time.Until(nextScheduledRun(job.start, time.Now(), job.interval)))
-			defer timer.Stop()
-			for {
-				select {
-				case <-s.stopCh:
-					return
-				case <-timer.C:
-				}
-				select {
-				case <-s.stopCh:
-					return
-				default:
-				}
-				run(job.name)
-				timer.Reset(time.Until(nextScheduledRun(job.start, time.Now(), job.interval)))
-			}
-		}(job)
+		job := job
+		c.Schedule(anchoredSchedule{start: job.start, interval: job.interval}, cron.FuncJob(func() {
+			run(job.name)
+		}))
 	}
-	return s
+	c.Start()
+	return &intervalScheduler{cron: c, entries: entries}
 }
 
 // nextScheduledRun returns the next trigger strictly after now for an interval
@@ -63,10 +57,10 @@ func nextScheduledRun(start, now time.Time, interval time.Duration) time.Time {
 }
 
 func (s *intervalScheduler) Stop() {
-	if s == nil {
+	if s == nil || s.cron == nil {
 		return
 	}
-	s.stopOnce.Do(func() { close(s.stopCh) })
+	s.cron.Stop()
 }
 
 // StartScheduler starts interval scheduling for all presets that define a schedule.
