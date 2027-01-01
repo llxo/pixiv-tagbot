@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 
 	"pixiv-tagbot/internal/caption"
 	"pixiv-tagbot/internal/filter"
@@ -433,7 +434,7 @@ type Env struct {
 // LoadEnv loads .env (if present in cwd) then environment variables.
 // Values in .env take precedence over process environment variables.
 func LoadEnv() (Env, error) {
-	dotEnv, _ := readDotEnv(".env")
+	dotEnv, _ := godotenv.Read(".env")
 	getStr := func(key string) string {
 		if v, ok := dotEnv[key]; ok {
 			return strings.TrimSpace(v)
@@ -493,31 +494,4 @@ func LoadEnv() (Env, error) {
 	}
 	env.APIURL = strings.TrimRight(env.APIURL, "/")
 	return env, nil
-}
-
-func readDotEnv(path string) (map[string]string, error) {
-	res := make(map[string]string)
-	f, err := os.Open(path)
-	if err != nil {
-		return res, err
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		idx := strings.IndexByte(line, '=')
-		if idx <= 0 {
-			continue
-		}
-		key := strings.TrimSpace(line[:idx])
-		val := strings.TrimSpace(line[idx+1:])
-		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
-			val = val[1 : len(val)-1]
-		}
-		res[key] = val
-	}
-	return res, scanner.Err()
 }
