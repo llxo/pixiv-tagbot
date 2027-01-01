@@ -608,7 +608,7 @@ func TestFeedbackShowsPublishedTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := env.msg.lastMessage()
-	if !strings.Contains(got, "<p>2026年11月10日 15:19</p>") || strings.Contains(got, "Pixiv #") {
+	if !strings.Contains(got, "<p>发布时间: 2026年11月10日 15:19</p>") || strings.Contains(got, "Pixiv #") {
 		t.Fatalf("feedback should show formatted published time: %q", got)
 	}
 }

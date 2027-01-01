@@ -102,6 +102,7 @@
     },
     "bookmarks_views": "ブックマーク {{.Bookmarks}} · 閲覧 {{.Views}}",
     "rating_ai": "レーティング {{.Rating}} · AI {{.AI}}",
+    "published_time": "投稿日時: {{.Time}}",
     "query_line": "検索: {{.Query}} | 除外: {{.Exclude}}",
     "candidates": "候補: {{.Fetched}} → 除外: {{.Filtered}} → 利用可能: {{.Eligible}}{{.Mark}}",
     "repeated": "（再送信）",

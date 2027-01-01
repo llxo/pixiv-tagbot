@@ -102,6 +102,7 @@
     },
     "bookmarks_views": "收藏 {{.Bookmarks}} · 浏览 {{.Views}}",
     "rating_ai": "分级 {{.Rating}} · AI {{.AI}}",
+    "published_time": "发布时间: {{.Time}}",
     "query_line": "查询: {{.Query}} | 排除: {{.Exclude}}",
     "candidates": "候选: {{.Fetched}} → 过滤: {{.Filtered}} → 可用: {{.Eligible}}{{.Mark}}",
     "repeated": "（重发）",

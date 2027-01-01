@@ -45,7 +45,7 @@ func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPres
 		"Rating": rating,
 		"AI":     aiLabel,
 	}))
-	fmt.Fprintf(&b, "<p>%s</p>\n", escapeHTML(feedbackPublishedText(art, loc)))
+	fmt.Fprintf(&b, "<p>%s</p>\n", escapeHTML(feedbackPublishedText(lang, art, loc)))
 	fmt.Fprintf(&b, "<p>%s</p>\n", l10n.T(lang, "feedback.query_line", map[string]any{
 		"Query":   escapeHTML(querySummary(lang, r)),
 		"Exclude": escapeHTML(exclude),
@@ -64,7 +64,7 @@ func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPres
 	return b.String()
 }
 
-func feedbackPublishedText(art model.Artwork, loc *time.Location) string {
+func feedbackPublishedText(lang l10n.Lang, art model.Artwork, loc *time.Location) string {
 	if art.PublishedAt.IsZero() {
 		return fmt.Sprintf("Pixiv #%d", art.ID)
 	}
@@ -72,7 +72,9 @@ func feedbackPublishedText(art model.Artwork, loc *time.Location) string {
 	if loc != nil {
 		t = t.In(loc)
 	}
-	return t.Format("2006年01月02日 15:04")
+	return l10n.T(lang, "feedback.published_time", map[string]any{
+		"Time": t.Format("2006年01月02日 15:04"),
+	})
 }
 
 // renderFeedbackWithStatus appends an optional status line and the in-message

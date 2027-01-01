@@ -106,6 +106,7 @@
     },
     "bookmarks_views": "Bookmarks {{.Bookmarks}} · Views {{.Views}}",
     "rating_ai": "Rating {{.Rating}} · AI {{.AI}}",
+    "published_time": "Published: {{.Time}}",
     "query_line": "Query: {{.Query}} | Exclude: {{.Exclude}}",
     "candidates": "Candidates: {{.Fetched}} → Filtered: {{.Filtered}} → Available: {{.Eligible}}{{.Mark}}",
     "repeated": " (resent)",
