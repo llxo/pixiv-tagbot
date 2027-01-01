@@ -570,6 +570,20 @@ func (c *Client) GetArtwork(ctx context.Context, id int) (model.Artwork, error) 
 	return a, nil
 }
 
+func parsePublishedAt(raw string) time.Time {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t
+	}
+	return time.Time{}
+}
+
 func derefPtr(s *string) string {
 	if s == nil {
 		return ""
@@ -602,6 +616,7 @@ func convertIllustration(info pixivgo.IllustrationInfo) (model.Artwork, bool) {
 		AIType:        info.IllustAIType,
 		BookmarkCount: info.TotalBookmarks,
 		ViewCount:     info.TotalView,
+		PublishedAt:   parsePublishedAt(info.CreateDate),
 	}
 	for _, t := range info.Tags {
 		a.Tags = append(a.Tags, model.Tag{

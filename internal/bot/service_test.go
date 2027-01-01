@@ -599,6 +599,20 @@ func TestPickPhotoModeCaptionHistory(t *testing.T) {
 	}
 }
 
+func TestFeedbackShowsPublishedTime(t *testing.T) {
+	env := newTestEnv(t, baseCfg)
+	art := makeArt(1, "百合")
+	art.PublishedAt = time.Date(2026, 11, 10, 7, 19, 0, 0, time.UTC)
+	env.src.searchWorks = []model.Artwork{art}
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
+		t.Fatal(err)
+	}
+	got := env.msg.lastMessage()
+	if !strings.Contains(got, "<p>2026年11月10日 15:19</p>") || strings.Contains(got, "Pixiv #") {
+		t.Fatalf("feedback should show formatted published time: %q", got)
+	}
+}
+
 func TestPickDocumentModeMultiPageOrderAndCaption(t *testing.T) {
 	cfg := `{
 	  "defaults": {"min_bookmarks": 0},

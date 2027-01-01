@@ -3,6 +3,7 @@ package bot
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"pixiv-tagbot/internal/config"
 	"pixiv-tagbot/internal/l10n"
@@ -12,7 +13,7 @@ import (
 // renderFeedbackBody builds the Rich HTML card for one picked artwork,
 // excluding status line and action buttons. It avoids full-width blocks
 // (dividers, tables, details, footer) so the bubble shrink-wraps its content.
-func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPreset, res PickResult, d artworkDelivery, repeated bool) string {
+func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPreset, res PickResult, d artworkDelivery, repeated bool, loc *time.Location) string {
 	exclude := l10n.T(lang, "common.none", nil)
 	if len(r.ExcludeTags) > 0 {
 		exclude = strings.Join(r.ExcludeTags, ", ")
@@ -44,7 +45,7 @@ func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPres
 		"Rating": rating,
 		"AI":     aiLabel,
 	}))
-	fmt.Fprintf(&b, "<p>Pixiv #%d</p>\n", art.ID)
+	fmt.Fprintf(&b, "<p>%s</p>\n", escapeHTML(feedbackPublishedText(art, loc)))
 	fmt.Fprintf(&b, "<p>%s</p>\n", l10n.T(lang, "feedback.query_line", map[string]any{
 		"Query":   escapeHTML(querySummary(lang, r)),
 		"Exclude": escapeHTML(exclude),
@@ -61,6 +62,17 @@ func renderFeedbackBody(lang l10n.Lang, art model.Artwork, r config.ResolvedPres
 	}))
 	fmt.Fprintf(&b, "<p>%s</p>", escapeHTML(d.summary(r.Send, lang)))
 	return b.String()
+}
+
+func feedbackPublishedText(art model.Artwork, loc *time.Location) string {
+	if art.PublishedAt.IsZero() {
+		return fmt.Sprintf("Pixiv #%d", art.ID)
+	}
+	t := art.PublishedAt
+	if loc != nil {
+		t = t.In(loc)
+	}
+	return t.Format("2006年01月02日 15:04")
 }
 
 // renderFeedbackWithStatus appends an optional status line and the in-message

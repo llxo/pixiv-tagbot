@@ -1117,7 +1117,7 @@ func artworkTagsText(tags []model.Tag, lang l10n.Lang) string {
 
 func (s *Service) sendFeedback(ctx context.Context, chatID, replyTo int64, r config.ResolvedPreset, art model.Artwork, res PickResult, d artworkDelivery, approve, repeated bool, query config.ResolvedPreset) {
 	lang := s.lang()
-	body := renderFeedbackBody(lang, art, r, res, d, repeated)
+	body := renderFeedbackBody(lang, art, r, res, d, repeated, s.currentConfig().Location())
 	token := ""
 	if approve {
 		token = s.registerPendingPublish(chatID, art, r, body, d.pages)

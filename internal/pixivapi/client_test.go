@@ -93,6 +93,7 @@ func TestConvertIllustrationSingleAndMultiPage(t *testing.T) {
 		Title:          "title",
 		TotalBookmarks: 123,
 		TotalView:      456,
+		CreateDate:     "2026-11-10T15:19:00+09:00",
 		XRestrict:      1,
 		IllustAIType:   2,
 		User:           pixivgo.UserInfo{ID: 9, Name: "author"},
@@ -117,6 +118,9 @@ func TestConvertIllustrationSingleAndMultiPage(t *testing.T) {
 	}
 	if len(a.Pages) != 1 || a.Pages[0].PhotoURL != "large" || a.Pages[0].OriginalURL != "orig" {
 		t.Fatalf("unexpected pages: %+v", a.Pages)
+	}
+	if a.PublishedAt.IsZero() || a.PublishedAt.Format(time.RFC3339) != "2026-11-10T15:19:00+09:00" {
+		t.Fatalf("unexpected published time: %v", a.PublishedAt)
 	}
 
 	multi := pixivgo.IllustrationInfo{

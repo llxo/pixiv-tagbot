@@ -1,5 +1,7 @@
 package model
 
+import "time"
+
 // Tag is one Pixiv illustration tag. TranslatedName may be empty.
 type Tag struct {
 	Name           string
@@ -27,5 +29,6 @@ type Artwork struct {
 	AIType         int
 	BookmarkCount  int
 	ViewCount      int
+	PublishedAt    time.Time
 	Pages          []Page
 }
