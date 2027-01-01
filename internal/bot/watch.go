@@ -4,17 +4,33 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"strings"
-	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
-const presetWatchInterval = 3 * time.Second
-
-// StartPresetWatcher polls the presets JSON and hot reloads it when changed.
+// StartPresetWatcher watches the presets directory and hot reloads the file
+// when it changes. Watching the directory also catches atomic temp-file renames.
 func (s *Service) StartPresetWatcher() {
 	s.watchMu.Lock()
 	defer s.watchMu.Unlock()
 	if s.watchStop != nil {
+		return
+	}
+	path := strings.TrimSpace(s.presetsPath)
+	if path == "" {
+		return
+	}
+	dir := filepath.Dir(path)
+	watcher, err := fsnotify.NewWatcher()
+	if err != nil {
+		s.log.Warn("failed to create preset watcher", "err", err)
+		return
+	}
+	if err := watcher.Add(dir); err != nil {
+		_ = watcher.Close()
+		s.log.Warn("failed to watch presets directory", "dir", dir, "err", err)
 		return
 	}
 	stop := make(chan struct{})
@@ -23,15 +39,29 @@ func (s *Service) StartPresetWatcher() {
 	s.watchDone = done
 	go func() {
 		defer close(done)
-		last := presetFingerprint(s.presetsPath)
-		ticker := time.NewTicker(presetWatchInterval)
-		defer ticker.Stop()
+		defer watcher.Close()
+		last := presetFingerprint(path)
+		cleanPath := filepath.Clean(path)
 		for {
 			select {
 			case <-stop:
 				return
-			case <-ticker.C:
+			case event, ok := <-watcher.Events:
+				if !ok {
+					return
+				}
+				if !strings.EqualFold(filepath.Clean(event.Name), cleanPath) {
+					continue
+				}
+				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) == 0 {
+					continue
+				}
 				last = s.presetsChanged(last)
+			case err, ok := <-watcher.Errors:
+				if !ok {
+					return
+				}
+				s.log.Warn("preset watcher error", "err", err)
 			}
 		}
 	}()
