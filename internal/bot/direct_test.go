@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -27,7 +26,6 @@ func clearMsgs(env *testEnv) {
 
 func TestPickDirectTagMode(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 
 	a1 := makeArt(1, "百合")
 	a2 := makeArt(2, "百合", "校园")
@@ -35,7 +33,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	env.src.searchWorks = []model.Artwork{a1, a2, a3}
 
 	// /pick 百合 works with no presets configured
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -61,7 +59,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	// multi-tag AND
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1, a2, a3}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合 校园"))
+	_ = env.handleMessage(adminMsg("/pick 百合 校园"))
 	recs = env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T2") {
 		t.Fatalf("AND direct records=%+v", recs)
@@ -70,7 +68,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	// OR via |
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1, a2, a3}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合|校园"))
+	_ = env.handleMessage(adminMsg("/pick 百合|校园"))
 	recs = env.msg.records()
 	if len(recs) != 1 || env.src.lastSearchArgs.match != "or" ||
 		strings.Join(env.src.lastSearchTags, ",") != "百合,校园" {
@@ -80,7 +78,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	// +tag by itself works as include
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{makeArt(5, "yuri")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick +yuri"))
+	_ = env.handleMessage(adminMsg("/pick +yuri"))
 	recs = env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T5") || strings.Join(env.src.lastSearchTags, ",") != "yuri" {
 		t.Fatalf("+tag direct records=%+v tags=%v", recs, env.src.lastSearchTags)
@@ -92,7 +90,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	}
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1, a2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	if len(env.msg.records()) != 2 {
 		t.Fatalf("settings num=2 should send 2 works, got %d", len(env.msg.records()))
 	}
@@ -108,7 +106,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	}
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{nsfw}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs = env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T6") {
 		t.Fatalf("settings nsfw=r18 records=%+v msg=%q", recs, env.msg.lastMessage())
@@ -121,7 +119,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	}
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs = env.msg.records()
 	if len(recs) != 1 || recs[0].kind != "document" || recs[0].fileName != "1_p1.jpg" ||
 		!strings.Contains(recs[0].caption, "<a href=\"https://www.pixiv.net/artworks/1\">T1</a>") {
@@ -134,12 +132,12 @@ func TestPickDirectTagMode(t *testing.T) {
 
 	// state-like command args give settings guidance; exclude-only query gives tag guidance
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick min=1000"))
+	_ = env.handleMessage(adminMsg("/pick min=1000"))
 	if !strings.Contains(env.msg.lastMessage(), "设置") {
 		t.Fatalf("state arg guidance=%q", env.msg.lastMessage())
 	}
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick -漫画"))
+	_ = env.handleMessage(adminMsg("/pick -漫画"))
 	if !strings.Contains(env.msg.lastMessage(), "请至少给出一个标签或 author=") {
 		t.Fatalf("missing query guidance=%q", env.msg.lastMessage())
 	}
@@ -147,7 +145,7 @@ func TestPickDirectTagMode(t *testing.T) {
 	// direct author= query without tags
 	clearMsgs(env)
 	env.src.userWorks = map[int][]model.Artwork{123: {makeArt(9, "x")}}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick author=123"))
+	_ = env.handleMessage(adminMsg("/pick author=123"))
 	recs = env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T9") || len(env.src.userCalls) == 0 || env.src.userCalls[len(env.src.userCalls)-1] != 123 {
 		t.Fatalf("direct author records=%+v userCalls=%v", recs, env.src.userCalls)
@@ -156,18 +154,17 @@ func TestPickDirectTagMode(t *testing.T) {
 
 func TestPickRerollAndReplyRefinement(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	a1 := makeArt(1, "百合")
 	a2 := makeArt(2, "百合", "漫画")
 	env.src.searchWorks = []model.Artwork{a1, a2}
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	if len(env.msg.records()) != 1 {
 		t.Fatalf("initial pick should send 1, got %d", len(env.msg.records()))
 	}
 
 	// /pick with no args replays the last query
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick"))
+	_ = env.handleMessage(adminMsg("/pick"))
 	if len(env.msg.records()) != 2 {
 		t.Fatalf("/pick reroll should send again, got %d", len(env.msg.records()))
 	}
@@ -178,7 +175,7 @@ func TestPickRerollAndReplyRefinement(t *testing.T) {
 	// replying -漫画 refines last query and rerolls (success is silent)
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1, a2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("-漫画"))
+	_ = env.handleMessage(adminMsg("-漫画"))
 	recs := env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T1") {
 		t.Fatalf("refinement -漫画 records=%+v msgs=%v", recs, env.msg.messages)
@@ -193,7 +190,7 @@ func TestPickRerollAndReplyRefinement(t *testing.T) {
 
 	// adding an unsatisfied +校园 keeps the previous exclude and fails with reason
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("+校园"))
+	_ = env.handleMessage(adminMsg("+校园"))
 	if !strings.Contains(env.msg.lastMessage(), "未发送图片") {
 		t.Fatalf("unsatisfied refinement reply=%q", env.msg.lastMessage())
 	}
@@ -201,25 +198,25 @@ func TestPickRerollAndReplyRefinement(t *testing.T) {
 	// plain text without a slash is a direct tag query
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1, a2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if len(env.msg.records()) != 1 || strings.Join(env.src.lastSearchTags, ",") != "百合" {
 		t.Fatalf("plain text tag query failed: recs=%v tags=%v msgs=%v", env.msg.records(), env.src.lastSearchTags, env.msg.messages)
 	}
 
 	// no last query: /pick explains; exclude-only text gives query guidance; +tag works directly
 	fresh := newTestEnv(t, directCfg)
-	_ = fresh.svc.HandleMessage(ctx, adminMsg("/pick"))
+	_ = fresh.handleMessage(adminMsg("/pick"))
 	if !strings.Contains(fresh.msg.lastMessage(), "还没有上次查询") {
 		t.Fatalf("/pick without last query reply=%q", fresh.msg.lastMessage())
 	}
 	clearMsgs(fresh)
-	_ = fresh.svc.HandleMessage(ctx, adminMsg("-漫画"))
+	_ = fresh.handleMessage(adminMsg("-漫画"))
 	if !strings.Contains(fresh.msg.lastMessage(), "请至少给出一个标签或 author=") {
 		t.Fatalf("exclude-only text reply=%q", fresh.msg.lastMessage())
 	}
 	clearMsgs(fresh)
 	fresh.src.searchWorks = []model.Artwork{makeArt(7, "yuri")}
-	_ = fresh.svc.HandleMessage(ctx, adminMsg("+yuri"))
+	_ = fresh.handleMessage(adminMsg("+yuri"))
 	if len(fresh.msg.records()) != 1 || strings.Join(fresh.src.lastSearchTags, ",") != "yuri" {
 		t.Fatalf("+tag plain query failed: recs=%v tags=%v msgs=%v", fresh.msg.records(), fresh.src.lastSearchTags, fresh.msg.messages)
 	}
@@ -227,21 +224,20 @@ func TestPickRerollAndReplyRefinement(t *testing.T) {
 
 func TestSavePresetAndUseAtPreset(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	a1 := makeArt(1, "百合")
 	env.src.searchWorks = []model.Artwork{a1}
 
 	// Empty presets list gives guidance instead of a bare list
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), "还没有预设") {
 		t.Fatalf("empty presets reply=%q", env.msg.lastMessage())
 	}
 
 	// Build a query with persistent document state, then save it
 	_, _ = env.settings.Update(func(st *settings.Settings) error { st.Send = settings.SendDocument; return nil })
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合 -漫画"))
+	_ = env.handleMessage(adminMsg("/pick 百合 -漫画"))
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/save 我的百合"))
+	_ = env.handleMessage(adminMsg("/save 我的百合"))
 	if !strings.Contains(env.msg.lastMessage(), "已保存 @我的百合") {
 		t.Fatalf("save reply=%q", env.msg.lastMessage())
 	}
@@ -252,7 +248,7 @@ func TestSavePresetAndUseAtPreset(t *testing.T) {
 
 	// /presets now lists it
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), "我的百合") {
 		t.Fatalf("presets after save=%q", env.msg.lastMessage())
 	}
@@ -261,7 +257,7 @@ func TestSavePresetAndUseAtPreset(t *testing.T) {
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{a1}
 	env.src.lastSearchTags = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @我的百合"))
+	_ = env.handleMessage(adminMsg("/pick @我的百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 || recs[0].kind != "document" || recs[0].fileName != "1_p1.jpg" ||
 		!strings.Contains(recs[0].caption, "<a href=\"https://www.pixiv.net/artworks/1\">T1</a>") {
@@ -273,14 +269,14 @@ func TestSavePresetAndUseAtPreset(t *testing.T) {
 
 	// Saving again reports update
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/save @我的百合"))
+	_ = env.handleMessage(adminMsg("/save @我的百合"))
 	if !strings.Contains(env.msg.lastMessage(), "已更新 @我的百合") {
 		t.Fatalf("update save reply=%q", env.msg.lastMessage())
 	}
 
 	// /save without a name uses the first tag of the last query
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/save"))
+	_ = env.handleMessage(adminMsg("/save"))
 	if !strings.Contains(env.msg.lastMessage(), "已保存 @百合") {
 		t.Fatalf("save without name reply=%q", env.msg.lastMessage())
 	}
@@ -290,12 +286,12 @@ func TestSavePresetAndUseAtPreset(t *testing.T) {
 	}
 	// Too many args still show usage.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/save a b"))
+	_ = env.handleMessage(adminMsg("/save a b"))
 	if !strings.Contains(env.msg.lastMessage(), "用法: /save") {
 		t.Fatalf("save usage reply=%q", env.msg.lastMessage())
 	}
 	fresh := newTestEnv(t, directCfg)
-	_ = fresh.svc.HandleMessage(ctx, adminMsg("/save"))
+	_ = fresh.handleMessage(adminMsg("/save"))
 	if !strings.Contains(fresh.msg.lastMessage(), "还没有上次查询") {
 		t.Fatalf("save without query reply=%q", fresh.msg.lastMessage())
 	}

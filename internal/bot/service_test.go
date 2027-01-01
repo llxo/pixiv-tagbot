@@ -454,15 +454,23 @@ func makeArt(id int, tags ...string) model.Artwork {
 }
 
 type testEnv struct {
-	svc      *Service
-	cfg      *config.Config
-	msg      *fakeMessenger
-	src      *fakeSource
-	dl       *fakeDownloader
-	hist     *history.Store
-	settings *settings.Store
-	presets  string
-	dir      string
+	svc        *Service
+	tg         *tele.Bot
+	handlerErr *error
+	cfg        *config.Config
+	msg        *fakeMessenger
+	src        *fakeSource
+	dl         *fakeDownloader
+	hist       *history.Store
+	settings   *settings.Store
+	presets    string
+	dir        string
+}
+
+func (e *testEnv) handleMessage(msg *tele.Message) error {
+	*e.handlerErr = nil
+	e.tg.ProcessUpdate(tele.Update{Message: msg})
+	return *e.handlerErr
 }
 
 func newTestEnv(t *testing.T, cfgJSON string) *testEnv {
@@ -487,11 +495,15 @@ func newTestEnv(t *testing.T, cfgJSON string) *testEnv {
 	msg := &fakeMessenger{}
 	srv := httptest.NewServer(msg.handler())
 	t.Cleanup(srv.Close)
+	var handlerErr error
 	tg, err := tele.NewBot(tele.Settings{
 		URL:         srv.URL,
 		Token:       "100:TEST",
 		Offline:     true,
 		Synchronous: true,
+		OnError: func(err error, c tele.Context) {
+			handlerErr = err
+		},
 	})
 	if err != nil {
 		t.Fatalf("NewBot: %v", err)
@@ -501,8 +513,9 @@ func newTestEnv(t *testing.T, cfgJSON string) *testEnv {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := NewService(cfg, presetsPath, 100, hist, st, src, tg, dl, logger)
 	svc.searchCacheTTL = 0 // deterministic tests; dedicated cache test enables it
+	svc.RegisterHandlers(tg, context.Background())
 	t.Cleanup(svc.CleanupPendingTemps)
-	return &testEnv{svc: svc, cfg: cfg, msg: msg, src: src, dl: dl, hist: hist, settings: st, presets: presetsPath, dir: dir}
+	return &testEnv{svc: svc, tg: tg, handlerErr: &handlerErr, cfg: cfg, msg: msg, src: src, dl: dl, hist: hist, settings: st, presets: presetsPath, dir: dir}
 }
 
 func adminMsg(text string) *tele.Message {
@@ -523,27 +536,26 @@ const baseCfg = `{
 
 func TestAuthHelpIdPresets(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
-	ctx := context.Background()
 
 	// non-admin ignored
 	other := adminMsg("/help")
 	other.Sender.ID = 999
-	if err := env.svc.HandleMessage(ctx, other); err != nil {
+	if err := env.handleMessage(other); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.msg.messages) != 0 {
 		t.Fatalf("non-admin should be ignored, got %v", env.msg.messages)
 	}
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/help"))
+	_ = env.handleMessage(adminMsg("/help"))
 	if !strings.Contains(env.msg.lastMessage(), "/pick") {
 		t.Fatalf("help=%q", env.msg.lastMessage())
 	}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/id"))
+	_ = env.handleMessage(adminMsg("/id"))
 	if !strings.Contains(env.msg.lastMessage(), "100") {
 		t.Fatalf("id=%q", env.msg.lastMessage())
 	}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	out := env.msg.lastMessage()
 	if !strings.Contains(out, "风景") || !strings.Contains(out, "风景预设") || !strings.Contains(out, "标签: 風景") {
 		t.Fatalf("presets=%q", out)
@@ -552,14 +564,13 @@ func TestAuthHelpIdPresets(t *testing.T) {
 
 func TestPickPhotoModeCaptionHistory(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
-	ctx := context.Background()
 	ok1 := makeArt(1, "風景")
 	badMale := makeArt(2, "風景", "男の子")
 	badNSFW := makeArt(3, "風景")
 	badNSFW.XRestrict = 1
 	env.src.searchWorks = []model.Artwork{ok1, badMale, badNSFW}
 
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @风景")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @风景")); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.msg.messages) != 1 || len(env.msg.replies) != 1 || env.msg.replies[0] != 1001 {
@@ -605,7 +616,7 @@ func TestPickDocumentModeMultiPageOrderAndCaption(t *testing.T) {
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Send = settings.SendDocument; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @文档")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @文档")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -641,11 +652,10 @@ func TestDedupeAndOldestFallback(t *testing.T) {
 	a1 := makeArt(1, "a")
 	a2 := makeArt(2, "a")
 	env.src.searchWorks = []model.Artwork{a1}
-	ctx := context.Background()
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	_ = env.handleMessage(adminMsg("/pick @p"))
 	// Only sent artwork is recent -> fallback repeats oldest/only recent candidate.
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	_ = env.handleMessage(adminMsg("/pick @p"))
 	if len(env.msg.records()) != 2 {
 		t.Fatalf("fallback repeat should send again, got %d sends", len(env.msg.records()))
 	}
@@ -655,7 +665,7 @@ func TestDedupeAndOldestFallback(t *testing.T) {
 
 	// Now add an unseen candidate: eligible pool has 1 >= num 1, must pick it instead of recent a1.
 	env.src.searchWorks = []model.Artwork{a1, a2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @p"))
+	_ = env.handleMessage(adminMsg("/pick @p"))
 	recs := env.msg.records()
 	last := recs[len(recs)-1]
 	if !strings.Contains(last.caption, "T2") {
@@ -668,34 +678,33 @@ func TestDedupeAndOldestFallback(t *testing.T) {
 
 func TestEmptyFilteredAndSourceErrorsReplyReasons(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
-	ctx := context.Background()
 
 	env.src.searchWorks = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	_ = env.handleMessage(adminMsg("/pick @风景"))
 	if !strings.Contains(env.msg.lastMessage(), "未找到候选作品") {
 		t.Fatalf("empty reply=%q", env.msg.lastMessage())
 	}
 
 	env.msg.messages = nil
 	env.src.searchWorks = []model.Artwork{makeArt(2, "風景", "男性")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	_ = env.handleMessage(adminMsg("/pick @风景"))
 	if !strings.Contains(env.msg.lastMessage(), "无合格候选") {
 		t.Fatalf("filtered reply=%q", env.msg.lastMessage())
 	}
 
 	env.msg.messages = nil
 	env.src.searchErr = errors.New("boom")
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景"))
+	_ = env.handleMessage(adminMsg("/pick @风景"))
 	if !strings.Contains(env.msg.lastMessage(), "抽取失败") || !strings.Contains(env.msg.lastMessage(), "boom") {
 		t.Fatalf("error reply=%q", env.msg.lastMessage())
 	}
 
 	env.msg.messages = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @不存在"))
+	_ = env.handleMessage(adminMsg("/pick @不存在"))
 	if !strings.Contains(env.msg.lastMessage(), "没有预设") {
 		t.Fatalf("missing preset reply=%q", env.msg.lastMessage())
 	}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @风景 num=0"))
+	_ = env.handleMessage(adminMsg("/pick @风景 num=0"))
 	if !strings.Contains(env.msg.lastMessage(), "参数错误") {
 		t.Fatalf("bad override reply=%q", env.msg.lastMessage())
 	}
@@ -707,7 +716,7 @@ func TestPickPhotoTooBigShowsTelegramError(t *testing.T) {
 	env.msg.photoHook = func(call int, caption string) error {
 		return tele.NewError(400, "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes")
 	}
-	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @风景")); err != nil {
 		t.Fatal(err)
 	}
 	got := env.msg.lastMessage()
@@ -729,7 +738,7 @@ func TestPickSkipsOversizedPhotoBeforeDownload(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
 	env.svc.dl = &probeDownloader{size: maxPhotoBytes + 1}
 	env.src.searchWorks = []model.Artwork{makeArt(78, "風景")}
-	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @风景")); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.dl.urls) != 0 {
@@ -787,14 +796,13 @@ func TestPickFailedArtworkDoesNotLoop(t *testing.T) {
 		}
 		return nil
 	}
-	ctx := context.Background()
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @百合")); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(env.msg.lastMessage(), "TG 返回:") || !strings.Contains(env.msg.lastMessage(), "PHOTO_INVALID_DIMENSIONS") {
 		t.Fatalf("first pick should report TG error: %q", env.msg.lastMessage())
 	}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick @百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick @百合")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -810,7 +818,7 @@ func TestPickTagOverrides(t *testing.T) {
 	missing := makeArt(3, "風景")
 	env.src.searchWorks = []model.Artwork{ok, excluded, missing}
 	// preset AND tag 風景 + command +星空 -> only artworks with both; -漫画 excludes second.
-	_ = env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景 +星空 -漫画"))
+	_ = env.handleMessage(adminMsg("/pick @风景 +星空 -漫画"))
 	recs := env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T1") {
 		t.Fatalf("overrides produced %+v", recs)
@@ -825,7 +833,7 @@ func TestPickAuthorOverrideUnionAndFilter(t *testing.T) {
 		123: {a1},
 		456: {a1, a2},
 	}
-	_ = env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景 author=123,456"))
+	_ = env.handleMessage(adminMsg("/pick @风景 author=123,456"))
 	if len(env.src.userCalls) != 2 || env.src.userCalls[0] != 123 || env.src.userCalls[1] != 456 {
 		t.Fatalf("userCalls=%v", env.src.userCalls)
 	}
@@ -838,14 +846,13 @@ func TestPickAuthorOverrideUnionAndFilter(t *testing.T) {
 
 func TestHotReloadSuccessAndFailureKeepsOldConfig(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
-	ctx := context.Background()
 	last := presetFingerprint(env.presets)
 
 	if err := os.WriteFile(env.presets, []byte(`{"defaults":{"min_bookmarks":0},"presets":{"新预设":{"tags":["新"]}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	last = env.svc.presetsChanged(last)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), "新预设") {
 		t.Fatalf("new preset missing after hot reload: %q", env.msg.lastMessage())
 	}
@@ -857,7 +864,7 @@ func TestHotReloadSuccessAndFailureKeepsOldConfig(t *testing.T) {
 	// old config still works
 	env.src.searchWorks = []model.Artwork{makeArt(1, "新")}
 	env.msg.messages = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick @新预设"))
+	_ = env.handleMessage(adminMsg("/pick @新预设"))
 	if len(env.msg.records()) != 1 {
 		t.Fatalf("old preset should still work after failed hot reload")
 	}
@@ -867,7 +874,7 @@ func TestHotReloadSuccessAndFailureKeepsOldConfig(t *testing.T) {
 	}
 	last = env.svc.presetsChanged(last)
 	env.msg.messages = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), "修复") {
 		t.Fatalf("fixed preset missing after hot reload: %q", env.msg.lastMessage())
 	}

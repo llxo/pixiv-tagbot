@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -10,11 +9,10 @@ import (
 
 func TestSearchCandidateCache(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	env.svc.searchCacheTTL = 10 * 60 * 1e9 // 10m
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合"), makeArt(2, "百合")}
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if len(env.msg.records()) != 1 {
 		t.Fatalf("first pick failed")
 	}
@@ -23,7 +21,7 @@ func TestSearchCandidateCache(t *testing.T) {
 	// Second pick with same query must hit cache: source SearchByTags not needed.
 	beforeTags := append([]string(nil), env.src.lastSearchTags...)
 	env.src.searchWorks = []model.Artwork{makeArt(99, "百合")} // would change result if refetched
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if strings.Join(env.src.lastSearchTags, ",") != strings.Join(beforeTags, ",") {
 		t.Fatalf("unexpected source tags")
 	}
@@ -36,7 +34,7 @@ func TestSearchCandidateCache(t *testing.T) {
 	}
 	// /refresh forces cache expiry: next pick queries source again.
 	clearMsgs(env)
-	if err := env.svc.HandleMessage(ctx, adminMsg("/refresh")); err != nil {
+	if err := env.handleMessage(adminMsg("/refresh")); err != nil {
 		t.Fatal(err)
 	}
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "已清空候选缓存") {
@@ -45,7 +43,7 @@ func TestSearchCandidateCache(t *testing.T) {
 	clearMsgs(env)
 	env.src.lastSearchTags = nil
 	env.src.searchWorks = []model.Artwork{makeArt(98, "百合")}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(env.src.lastSearchTags, ",") != "百合" {
@@ -60,7 +58,7 @@ func TestSearchCandidateCache(t *testing.T) {
 	van := makeArt(3, "風景")
 	env.src.searchWorks = []model.Artwork{van}
 	env.src.lastSearchTags = nil
-	_ = env.svc.HandleMessage(ctx, adminMsg("風景"))
+	_ = env.handleMessage(adminMsg("風景"))
 	if strings.Join(env.src.lastSearchTags, ",") != "風景" {
 		t.Fatalf("new query should refetch, tags=%v", env.src.lastSearchTags)
 	}

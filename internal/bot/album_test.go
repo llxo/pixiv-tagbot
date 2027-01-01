@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -27,12 +26,11 @@ func TestPhotoAlbumAndSplitOverTenPages(t *testing.T) {
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Limit = 0; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
 
 	// 2 pages -> one photo album with caption once
 	art := multiPageArt(40, 2, "百合")
 	env.src.searchWorks = []model.Artwork{art}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 || recs[0].kind != "album_photo" {
 		t.Fatalf("2-page photo mode should send one photo album, got %+v", recs)
@@ -60,7 +58,7 @@ func TestPhotoAlbumAndSplitOverTenPages(t *testing.T) {
 	env.dl.urls = nil
 	big := multiPageArt(41, 12, "百合")
 	env.src.searchWorks = []model.Artwork{big}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs = env.msg.records()
 	if len(recs) != 2 || recs[0].kind != "album_photo" || recs[1].kind != "album_photo" {
 		t.Fatalf("12 pages should split into 2 albums, got %+v", recs)
@@ -85,7 +83,6 @@ func TestPhotoAlbumAndSplitOverTenPages(t *testing.T) {
 
 func TestAlbumSendFailureRetryAndSkipPage(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	art := multiPageArt(42, 2, "百合")
 	env.src.searchWorks = []model.Artwork{art}
 
@@ -98,7 +95,7 @@ func TestAlbumSendFailureRetryAndSkipPage(t *testing.T) {
 		}
 		return nil
 	}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	if len(env.msg.records()) != 1 || env.msg.albumCall != 2 {
 		t.Fatalf("album retry failed: records=%+v albumCalls=%d", env.msg.records(), env.msg.albumCall)
 	}
@@ -112,7 +109,7 @@ func TestAlbumSendFailureRetryAndSkipPage(t *testing.T) {
 	env.src.searchWorks = []model.Artwork{art3}
 	env.msg.albumHook = nil
 	env.dl.failURLs = map[string]int{"https://img.example/43_p2_orig.jpg": 2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 || recs[0].kind != "album_photo" || len(recs[0].items) != 2 {
 		t.Fatalf("failed page should be skipped, remaining 2 form album: %+v", recs)
@@ -125,12 +122,11 @@ func TestAlbumSendFailureRetryAndSkipPage(t *testing.T) {
 
 func TestUgoiraIsSkippedByPick(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	ugo := makeArt(50, "百合")
 	ugo.Type = "ugoira"
 	normal := makeArt(51, "百合")
 	env.src.searchWorks = []model.Artwork{ugo, normal}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 百合"))
+	_ = env.handleMessage(adminMsg("/pick 百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 || !strings.Contains(recs[0].caption, "T51") {
 		t.Fatalf("ugoira should be skipped and normal artwork sent: %+v", recs)

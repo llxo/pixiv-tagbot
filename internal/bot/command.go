@@ -11,33 +11,6 @@ import (
 	"pixiv-tagbot/internal/l10n"
 )
 
-// Command is a parsed Telegram slash command.
-type Command struct {
-	Name string
-	Args []string
-}
-
-// ParseCommand extracts a slash command name (lowercase, without @botname) and args.
-func ParseCommand(text string) (Command, bool) {
-	text = strings.TrimSpace(text)
-	if !strings.HasPrefix(text, "/") {
-		return Command{}, false
-	}
-	fields := strings.Fields(text)
-	if len(fields) == 0 {
-		return Command{}, false
-	}
-	head := strings.TrimPrefix(fields[0], "/")
-	if i := strings.IndexByte(head, '@'); i >= 0 {
-		head = head[:i]
-	}
-	head = strings.ToLower(strings.TrimSpace(head))
-	if head == "" {
-		return Command{}, false
-	}
-	return Command{Name: head, Args: fields[1:]}, true
-}
-
 // Overrides holds query-level tokens (tags / excludes / authors / OR mode).
 // Sending state (format, count, rating, threshold, weight, default excludes)
 // lives in the persistent settings store, not in commands.

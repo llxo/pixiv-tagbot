@@ -30,7 +30,7 @@ func TestPublishFlowPreviewApproveAndComments(t *testing.T) {
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合")}
 	ctx := context.Background()
 
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -183,8 +183,7 @@ func TestFillCommentFromChannelLink(t *testing.T) {
 	env := newTestEnv(t, `{"defaults":{"dedupe_days":0,"num":1},"presets":{}}`)
 	env.svc.SetPublishTargets(channelID, commentGrp)
 	env.src.worksByID = map[int]model.Artwork{artID: makeArt(artID, "百合")}
-	ctx := context.Background()
-	if err := env.svc.HandleMessage(ctx, adminMsg("https://t.me/yuriyes_channel/25")); err != nil {
+	if err := env.handleMessage(adminMsg("https://t.me/yuriyes_channel/25")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -207,7 +206,7 @@ func TestPublishFallsBackWhenPreviewTempCleaned(t *testing.T) {
 	env.svc.SetPublishTargets(channelID, commentGrp)
 	env.src.searchWorks = []model.Artwork{makeArt(2, "百合")}
 	ctx := context.Background()
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	recs := env.msg.records()
@@ -263,7 +262,7 @@ func TestPendingPublishSurvivesRestart(t *testing.T) {
 	}
 	env.src.searchWorks = []model.Artwork{makeArt(3, "百合")}
 	ctx := context.Background()
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	approveData := ""

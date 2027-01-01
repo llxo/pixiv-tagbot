@@ -18,7 +18,7 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 	ctx := context.Background()
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	msg := env.msg.lastMessage()
 	for _, want := range []string{"<h4>预设</h4>", "风景", "风景预设", "标签: 風景", "<p><b>@风景</b>", "<tg-button", `data="preset:ren:0"`, `data="preset:del:0"`} {
 		if !strings.Contains(msg, want) {
@@ -53,7 +53,7 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 
 	// /del command is gone: unknown command must not delete the preset.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/del 风景"))
+	_ = env.handleMessage(adminMsg("/del 风景"))
 	if loaded, err := config.LoadPresets(env.presets); err != nil {
 		t.Fatalf("LoadPresets: %v", err)
 	} else if _, ok := loaded.ResolvePreset("风景"); !ok {
@@ -62,7 +62,7 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 
 	// Give the preset a schedule; renaming must keep it and rebuild cron.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule 风景 1h"))
+	_ = env.handleMessage(adminMsg("/schedule 风景 1h"))
 	if env.svc.NextScheduledCount() != 1 {
 		t.Fatalf("scheduled entries=%d, want 1", env.svc.NextScheduledCount())
 	}
@@ -78,13 +78,13 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 
 	// Invalid new name reports error and keeps waiting.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("bad name"))
+	_ = env.handleMessage(adminMsg("bad name"))
 	if !strings.Contains(env.msg.lastMessage(), "重命名失败") {
 		t.Fatalf("invalid rename reply=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("新风景"))
+	_ = env.handleMessage(adminMsg("新风景"))
 	msg = env.msg.lastMessage()
 	if !strings.Contains(msg, "已重命名 @风景 → @新风景") || !strings.Contains(msg, "新风景") ||
 		!strings.Contains(msg, "<tg-button") || !strings.Contains(msg, `data="preset:del:0"`) ||
@@ -108,7 +108,7 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 
 	// Click delete on refreshed panel.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), `data="preset:del:0"`) {
 		t.Fatalf("refreshed panel=%q", env.msg.lastMessage())
 	}
@@ -137,7 +137,7 @@ func TestPresetsPanelRenameAndDeleteButtons(t *testing.T) {
 
 	// Empty panel shows guidance without preset buttons.
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	if !strings.Contains(env.msg.lastMessage(), "还没有预设") {
 		t.Fatalf("empty panel=%q", env.msg.lastMessage())
 	}
@@ -155,7 +155,7 @@ func TestPresetScheduleButtonInput(t *testing.T) {
 	ctx := context.Background()
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/presets"))
+	_ = env.handleMessage(adminMsg("/presets"))
 	msg := env.msg.lastMessage()
 	ren := strings.Index(msg, ">改名<")
 	sched := strings.Index(msg, `data="preset:sched:0">定时<`)
@@ -172,13 +172,13 @@ func TestPresetScheduleButtonInput(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("1x"))
+	_ = env.handleMessage(adminMsg("1x"))
 	if !strings.Contains(env.msg.lastMessage(), "schedule 无效") {
 		t.Fatalf("invalid schedule reply=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("1h"))
+	_ = env.handleMessage(adminMsg("1h"))
 	out := env.msg.lastMessage()
 	if !strings.Contains(out, "已设置 @风景 定时: 1h") || !strings.Contains(out, "下次") {
 		t.Fatalf("set schedule reply=%q", out)
@@ -198,7 +198,7 @@ func TestPresetScheduleButtonInput(t *testing.T) {
 	clearMsgs(env)
 	_ = env.svc.HandleCallbackQuery(ctx, adminCallback("preset:sched:0"))
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("off"))
+	_ = env.handleMessage(adminMsg("off"))
 	if !strings.Contains(env.msg.lastMessage(), "已取消 @风景 的定时") {
 		t.Fatalf("clear schedule reply=%q", env.msg.lastMessage())
 	}

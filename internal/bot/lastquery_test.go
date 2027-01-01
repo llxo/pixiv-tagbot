@@ -23,7 +23,7 @@ func TestLastQueryPersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("file should not exist before first query: %v", err)
 	}
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合", "校园"), makeArt(2, "百合")}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合 校园 -风景")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合 校园 -风景")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -56,14 +56,14 @@ func TestHistoricalFeedbackRerollUsesOwnQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合", "校园")}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	firstFeedbackID := env.msg.lastRichMessageID()
 	if firstFeedbackID == 0 {
 		t.Fatal("first feedback message id missing")
 	}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 校园")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 校园")); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(env.src.lastSearchTags, ","); got != "校园" {

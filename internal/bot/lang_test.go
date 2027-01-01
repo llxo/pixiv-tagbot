@@ -13,7 +13,7 @@ func TestLangCommandAndCallback(t *testing.T) {
 	env := newTestEnv(t, directCfg)
 	ctx := context.Background()
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang"))
+	_ = env.handleMessage(adminMsg("/lang"))
 	if !strings.Contains(env.msg.lastMessage(), "语言") || !strings.Contains(env.msg.lastMarkup(), "lang:set:en") ||
 		!strings.Contains(env.msg.lastMarkup(), "✅ 中文") {
 		t.Fatalf("zh lang panel msg=%q markup=%q", env.msg.lastMessage(), env.msg.lastMarkup())
@@ -31,13 +31,13 @@ func TestLangCommandAndCallback(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/help"))
+	_ = env.handleMessage(adminMsg("/help"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "Send tags directly") || strings.Contains(msg, "直接发标签") {
 		t.Fatalf("en help=%q", msg)
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/settings"))
+	_ = env.handleMessage(adminMsg("/settings"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "Settings") || !strings.Contains(msg, "Illustration only") || strings.Contains(msg, "发送格式") {
 		t.Fatalf("en settings=%q", msg)
 	}
@@ -50,7 +50,7 @@ func TestLangCommandAndCallback(t *testing.T) {
 	art.Pages = append(art.Pages, model.Page{PhotoURL: "p2", OriginalURL: "p2_orig"})
 	env.src.searchWorks = []model.Artwork{art}
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "Author:") || !strings.Contains(msg, "2 pages") ||
 		!strings.Contains(msg, "Candidates: 1") || !strings.Contains(msg, "Sent: 2 pages") || strings.Contains(msg, "作者:") {
 		t.Fatalf("en feedback=%q", msg)
@@ -60,7 +60,7 @@ func TestLangCommandAndCallback(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang ja"))
+	_ = env.handleMessage(adminMsg("/lang ja"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "言語を切り替えました") {
 		t.Fatalf("ja switch=%q", msg)
 	}
@@ -68,18 +68,18 @@ func TestLangCommandAndCallback(t *testing.T) {
 		t.Fatalf("language=%q want ja", got)
 	}
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/settings"))
+	_ = env.handleMessage(adminMsg("/settings"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "設定") || strings.Contains(msg, "发送格式") {
 		t.Fatalf("ja settings=%q", msg)
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang zh"))
+	_ = env.handleMessage(adminMsg("/lang zh"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "已切换语言：中文") {
 		t.Fatalf("zh switch=%q", msg)
 	}
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang xx"))
+	_ = env.handleMessage(adminMsg("/lang xx"))
 	if msg := env.msg.lastMessage(); !strings.Contains(msg, "不支持的语言") {
 		t.Fatalf("unsupported=%q", msg)
 	}

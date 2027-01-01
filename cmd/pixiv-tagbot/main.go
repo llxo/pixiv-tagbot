@@ -100,31 +100,7 @@ func run(logger *slog.Logger) error {
 	defer stop()
 
 	_ = tg.SetCommands(bot.BotCommands(l10n.FromSettings(settingsStore.Get().Language)))
-
-	dispatchMessage := func(c tele.Context) error {
-		msg := c.Message()
-		if msg == nil {
-			return nil
-		}
-		if msg.AutomaticForward {
-			if err := svc.HandleDiscussionForward(ctx, msg); err != nil {
-				logger.Error("failed to handle discussion forward", "err", err)
-			}
-			return nil
-		}
-		if err := svc.HandleMessage(ctx, msg); err != nil {
-			logger.Error("failed to handle message", "err", err)
-		}
-		return nil
-	}
-	tg.Handle(tele.OnText, dispatchMessage)
-	tg.Handle(tele.OnMedia, dispatchMessage)
-	tg.Handle(tele.OnCallback, func(c tele.Context) error {
-		if err := svc.HandleCallbackQuery(ctx, c.Callback()); err != nil {
-			logger.Error("failed to handle callback query", "err", err)
-		}
-		return nil
-	})
+	svc.RegisterHandlers(tg, ctx)
 
 	logger.Info("pixiv-tagbot started", "admin_id", env.AdminID, "presets", len(cfg.PresetList()), "presets_file", env.PresetsFile)
 	go func() {

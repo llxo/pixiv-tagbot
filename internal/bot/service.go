@@ -214,42 +214,16 @@ func (s *Service) reply(ctx context.Context, msg *tele.Message, text string) err
 	return s.sendMessage(ctx, msg.Chat.ID, text, int64(msg.ID))
 }
 
-// HandleMessage processes one incoming Telegram message. Non-admin users are ignored.
+// HandleMessage processes one incoming non-command Telegram message. Non-admin users are ignored.
 func (s *Service) HandleMessage(ctx context.Context, msg *tele.Message) error {
-	if msg == nil || msg.Chat == nil || msg.Sender == nil || msg.Sender.ID != s.adminID {
+	if !s.isAdminMessage(msg) {
 		return nil
 	}
-	cmd, ok := ParseCommand(msg.Text)
-	if !ok {
-		return s.handlePlainText(ctx, msg)
-	}
-	s.clearPending(msg.Chat.ID)
-	switch cmd.Name {
-	case "start", "help":
-		return s.sendMessageMarkup(ctx, msg.Chat.ID, s.t("help.text"), int64(msg.ID), removeKeyboardMarkup())
-	case "id":
-		return s.reply(ctx, msg, fmt.Sprintf("chat_id: <code>%d</code>", msg.Chat.ID))
-	case "presets":
-		return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), "")
-	case "pick":
-		return s.handlePick(ctx, msg, cmd.Args)
-	case "lang":
-		return s.handleLang(ctx, msg, cmd.Args)
-	case "save":
-		return s.handleSave(ctx, msg, cmd.Args)
-	case "schedule":
-		return s.handleSchedule(ctx, msg, cmd.Args)
-	case "settings":
-		return s.sendSettingsPanel(ctx, msg.Chat.ID, int64(msg.ID))
-	case "cancel":
-		return s.reply(ctx, msg, s.t("common.cancelled"))
-	case "tagdict":
-		return s.handleTagDict(ctx, msg, cmd.Args)
-	case "refresh":
-		return s.handleRefresh(ctx, msg)
-	default:
+	if strings.HasPrefix(strings.TrimSpace(msg.Text), "/") {
+		s.clearPending(msg.Chat.ID)
 		return nil
 	}
+	return s.handlePlainText(ctx, msg)
 }
 
 func (s *Service) handlePlainText(ctx context.Context, msg *tele.Message) error {

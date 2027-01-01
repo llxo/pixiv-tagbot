@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -35,7 +34,7 @@ func TestPickTranslatesChineseTags(t *testing.T) {
 	env.svc.searchCacheTTL = 0
 	env.src.searchWorks = []model.Artwork{makeArt(1, "初音ミク")}
 
-	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick 初音未来")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 初音未来")); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(env.src.lastSearchTags, ","); got != "初音ミク" {
@@ -52,7 +51,6 @@ func TestPickTranslatesChineseTags(t *testing.T) {
 
 func TestNonChineseLanguageDisablesAndUnloadsTagDict(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	entries := []tagdict.Entry{
 		{Name: "初音ミク", CNName: "初音未来（VOCALOID）", Posts: 745247},
 	}
@@ -68,25 +66,25 @@ func TestNonChineseLanguageDisablesAndUnloadsTagDict(t *testing.T) {
 	env.svc.searchCacheTTL = 0
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang en"))
+	_ = env.handleMessage(adminMsg("/lang en"))
 	if env.svc.getTagDict() != nil {
 		t.Fatal("en should unload tag dictionary")
 	}
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{makeArt(1, "初音未来")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 初音未来"))
+	_ = env.handleMessage(adminMsg("/pick 初音未来"))
 	if got := strings.Join(env.src.lastSearchTags, ","); got != "初音未来" {
 		t.Fatalf("en should not translate tags, got %q", got)
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/lang zh"))
+	_ = env.handleMessage(adminMsg("/lang zh"))
 	if env.svc.getTagDict() == nil {
 		t.Fatal("zh should reload tag dictionary")
 	}
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{makeArt(1, "初音ミク")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("/pick 初音未来"))
+	_ = env.handleMessage(adminMsg("/pick 初音未来"))
 	if got := strings.Join(env.src.lastSearchTags, ","); got != "初音ミク" {
 		t.Fatalf("zh should translate tags again, got %q", got)
 	}

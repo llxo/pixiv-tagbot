@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -16,33 +15,32 @@ func TestScheduleCommandSetListClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer env.svc.StopScheduler()
-	ctx := context.Background()
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule"))
+	_ = env.handleMessage(adminMsg("/schedule"))
 	if env.msg.lastMessage() != "没有定时任务" {
 		t.Fatalf("empty schedule list=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule 不存在 1h"))
+	_ = env.handleMessage(adminMsg("/schedule 不存在 1h"))
 	if !strings.Contains(env.msg.lastMessage(), "没有预设 @不存在") {
 		t.Fatalf("missing preset reply=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule 风景"))
+	_ = env.handleMessage(adminMsg("/schedule 风景"))
 	if !strings.Contains(env.msg.lastMessage(), "用法: /schedule") {
 		t.Fatalf("usage reply=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule 风景 bad cron"))
+	_ = env.handleMessage(adminMsg("/schedule 风景 bad cron"))
 	if !strings.Contains(env.msg.lastMessage(), "schedule 无效") {
 		t.Fatalf("invalid cron reply=%q", env.msg.lastMessage())
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule 风景 1h"))
+	_ = env.handleMessage(adminMsg("/schedule 风景 1h"))
 	out := env.msg.lastMessage()
 	if !strings.Contains(out, "已设置 @风景 定时") || !strings.Contains(out, "<code>1h</code>") || !strings.Contains(out, "下次:") {
 		t.Fatalf("set schedule reply=%q", out)
@@ -64,14 +62,14 @@ func TestScheduleCommandSetListClear(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule"))
+	_ = env.handleMessage(adminMsg("/schedule"))
 	out = env.msg.lastMessage()
 	if !strings.Contains(out, "风景") || !strings.Contains(out, "1h") || !strings.Contains(out, "下次") {
 		t.Fatalf("schedule list reply=%q", out)
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule @风景 off"))
+	_ = env.handleMessage(adminMsg("/schedule @风景 off"))
 	if !strings.Contains(env.msg.lastMessage(), "已取消 @风景 的定时") {
 		t.Fatalf("clear schedule reply=%q", env.msg.lastMessage())
 	}
@@ -88,7 +86,7 @@ func TestScheduleCommandSetListClear(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg("/schedule"))
+	_ = env.handleMessage(adminMsg("/schedule"))
 	if env.msg.lastMessage() != "没有定时任务" {
 		t.Fatalf("schedule list after clear=%q", env.msg.lastMessage())
 	}

@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -14,12 +13,11 @@ func TestConcurrentPageDownloads(t *testing.T) {
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Limit = 0; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
 	env.dl.delay = 40 * time.Millisecond
 
 	art := multiPageArt(90, 6, "百合")
 	env.src.searchWorks = []model.Artwork{art}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 
 	env.dl.mu.Lock()
 	maxActive := env.dl.maxActive
@@ -39,14 +37,13 @@ func TestConcurrentPageDownloads(t *testing.T) {
 
 func TestBothModeDownloadsOnceAndUploadsPhotoThenDocument(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Send = settings.SendBoth; st.Limit = 0; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	env.dl.delay = 50 * time.Millisecond
 	art := multiPageArt(91, 4, "百合")
 	env.src.searchWorks = []model.Artwork{art}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 
 	env.dl.mu.Lock()
 	maxActive := env.dl.maxActive

@@ -8,21 +8,6 @@ import (
 	"pixiv-tagbot/internal/config"
 )
 
-func TestParseCommand(t *testing.T) {
-	c, ok := ParseCommand(" /pick@mybot 百合 2 +星空 ")
-	if !ok || c.Name != "pick" || !reflect.DeepEqual(c.Args, []string{"百合", "2", "+星空"}) {
-		t.Fatalf("unexpected command: %+v ok=%v", c, ok)
-	}
-	if c, ok := ParseCommand("/HELP"); !ok || c.Name != "help" || len(c.Args) != 0 {
-		t.Fatalf("unexpected help command: %+v ok=%v", c, ok)
-	}
-	for _, text := range []string{"hello", "", "/", "/@bot"} {
-		if _, ok := ParseCommand(text); ok {
-			t.Fatalf("text %q should not parse as command", text)
-		}
-	}
-}
-
 func TestParseOverridesQueryTokens(t *testing.T) {
 	o, err := ParseOverrides([]string{"百合", "+yuri", "-漫画", "校园|教室", "author=123, 456,123"})
 	if err != nil {

@@ -48,7 +48,7 @@ func TestTagLearnRecordsQueryAndSentTags(t *testing.T) {
 	art.Tags[0].TranslatedName = "安达与岛村"
 	art.Tags[1].TranslatedName = "yuri"
 	env.src.searchWorks = []model.Artwork{art}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 安达与岛村")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 安达与岛村")); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.msg.records()) != 1 {
@@ -86,7 +86,7 @@ func TestTagLearnRecordsQueryAndSentTags(t *testing.T) {
 	// 百合 -> 百合 is a builtin override hit and must be recorded too.
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{makeArt(12, "百合")}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err = taglearn.Load(learnPath)
@@ -107,7 +107,7 @@ func TestTagLearnRecordsQueryAndSentTags(t *testing.T) {
 
 	// /tagdict opens a rich panel with inline buttons.
 	clearMsgs(env)
-	if err := env.svc.HandleMessage(ctx, adminMsg("/tagdict")); err != nil {
+	if err := env.handleMessage(adminMsg("/tagdict")); err != nil {
 		t.Fatal(err)
 	}
 	msg := env.msg.lastMessage()
@@ -223,7 +223,7 @@ func TestTagLearnRecordsQueryAndSentTags(t *testing.T) {
 			t.Fatal(err)
 		}
 		clearMsgs(env)
-		if err := env.svc.HandleMessage(ctx, adminMsg("/tagdict")); err != nil {
+		if err := env.handleMessage(adminMsg("/tagdict")); err != nil {
 			t.Fatal(err)
 		}
 		if msg := env.msg.lastMessage(); !strings.Contains(msg, ">"+tc.btn+"<") {

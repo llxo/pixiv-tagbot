@@ -24,15 +24,14 @@ func adminCallback(data string) *tele.Callback {
 
 func TestPersistentKeyboardAndSettingsPanel(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/start"))
+	_ = env.handleMessage(adminMsg("/start"))
 	mk := env.msg.lastMarkup()
 	if !strings.Contains(mk, `"remove_keyboard":true`) {
 		t.Fatalf("/start should remove legacy keyboard: markup=%q", mk)
 	}
 
-	_ = env.svc.HandleMessage(ctx, adminMsg("/settings"))
+	_ = env.handleMessage(adminMsg("/settings"))
 	if !strings.Contains(env.msg.lastMessage(), "发送格式") || !strings.Contains(env.msg.lastMessage(), "普通图") {
 		t.Fatalf("settings text=%q", env.msg.lastMessage())
 	}
@@ -44,7 +43,7 @@ func TestPersistentKeyboardAndSettingsPanel(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg(btnSettings))
+	_ = env.handleMessage(adminMsg(btnSettings))
 	if !strings.Contains(env.msg.lastMessage(), "发送格式") || !strings.Contains(env.msg.lastMarkup(), "set:send:both") {
 		t.Fatalf("settings button text=%q markup=%q", env.msg.lastMessage(), env.msg.lastMarkup())
 	}
@@ -127,7 +126,7 @@ func TestSettingsExcludeTagsAddRemoveAndApply(t *testing.T) {
 	if edit := env.msg.lastEdit(); !strings.Contains(edit.text, "排除的标签") || !strings.Contains(edit.markup, "set:cancel") {
 		t.Fatalf("exadd prompt=%+v", edit)
 	}
-	if err := env.svc.HandleMessage(ctx, adminMsg("漫画 guro")); err != nil {
+	if err := env.handleMessage(adminMsg("漫画 guro")); err != nil {
 		t.Fatal(err)
 	}
 	if got := env.settings.Get(); len(got.ExcludeTags) != 2 || got.ExcludeTags[0] != "漫画" || got.ExcludeTags[1] != "guro" {
@@ -140,7 +139,7 @@ func TestSettingsExcludeTagsAddRemoveAndApply(t *testing.T) {
 	a1 := makeArt(1, "百合")
 	a2 := makeArt(2, "百合", "漫画")
 	env.src.searchWorks = []model.Artwork{a1, a2}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 {
 		t.Fatalf("default exclude not applied: recs=%+v", recs)
@@ -173,7 +172,7 @@ func TestSettingsTypeFilterApplies(t *testing.T) {
 	manga := makeArt(2, "百合")
 	manga.Type = "manga"
 	env.src.searchWorks = []model.Artwork{illust, manga}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	recs := env.msg.records()
 	if len(recs) != 1 {
 		t.Fatalf("default type filter should keep only illust: recs=%+v", recs)
@@ -192,13 +191,12 @@ func TestSettingsTypeFilterApplies(t *testing.T) {
 
 func TestBothModeSendsPhotoAlbumThenDocumentAlbum(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Send = settings.SendBoth; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	art := multiPageArt(60, 2, "百合")
 	env.src.searchWorks = []model.Artwork{art}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	recs := env.msg.records()
 	if len(recs) != 2 || recs[0].kind != "album_photo" || recs[1].kind != "album_document" {
 		t.Fatalf("both mode should send photo album then document album, got %+v", recs)
@@ -233,7 +231,7 @@ func TestFeedbackButtonsRerollAndSettingsOpen(t *testing.T) {
 	env := newTestEnv(t, directCfg)
 	ctx := context.Background()
 	env.src.searchWorks = []model.Artwork{makeArt(70, "百合")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if len(env.msg.records()) != 1 {
 		t.Fatalf("initial pick failed")
 	}
@@ -257,7 +255,7 @@ func TestFeedbackButtonsRerollAndSettingsOpen(t *testing.T) {
 	}
 
 	clearMsgs(env)
-	_ = env.svc.HandleMessage(ctx, adminMsg(btnReroll))
+	_ = env.handleMessage(adminMsg(btnReroll))
 	if len(env.msg.records()) != 1 || strings.Join(env.src.lastSearchTags, ",") != "百合" {
 		t.Fatalf("reroll button failed: recs=%v tags=%v msgs=%v", env.msg.records(), env.src.lastSearchTags, env.msg.messages)
 	}
@@ -265,12 +263,11 @@ func TestFeedbackButtonsRerollAndSettingsOpen(t *testing.T) {
 
 func TestPlainTextQueryWithSettingsNum(t *testing.T) {
 	env := newTestEnv(t, directCfg)
-	ctx := context.Background()
 	if _, err := env.settings.Update(func(st *settings.Settings) error { st.Num = 2; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	env.src.searchWorks = []model.Artwork{makeArt(80, "百合"), makeArt(81, "百合")}
-	_ = env.svc.HandleMessage(ctx, adminMsg("百合"))
+	_ = env.handleMessage(adminMsg("百合"))
 	if len(env.msg.records()) != 2 {
 		t.Fatalf("plain text with num=2 should send 2, got %d", len(env.msg.records()))
 	}
@@ -282,7 +279,7 @@ func TestSettingsAllowAIAllowsAIArtwork(t *testing.T) {
 	aiArt.AIType = 2
 	env.src.searchWorks = []model.Artwork{aiArt}
 
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.msg.records()) != 0 {
@@ -302,7 +299,7 @@ func TestSettingsAllowAIAllowsAIArtwork(t *testing.T) {
 
 	clearMsgs(env)
 	env.src.searchWorks = []model.Artwork{aiArt}
-	if err := env.svc.HandleMessage(ctx, adminMsg("/pick 百合")); err != nil {
+	if err := env.handleMessage(adminMsg("/pick 百合")); err != nil {
 		t.Fatal(err)
 	}
 	if len(env.msg.records()) != 1 {
