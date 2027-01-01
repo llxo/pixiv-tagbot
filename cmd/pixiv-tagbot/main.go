@@ -55,7 +55,7 @@ func run(logger *slog.Logger) error {
 		Token:       env.BotToken,
 		URL:         env.APIURL,
 		Synchronous: true,
-		Poller:      &backoffPoller{logger: logger, timeout: 30 * time.Second},
+		Poller:      &tele.LongPoller{Timeout: 30 * time.Second},
 		OnError: func(err error, c tele.Context) {
 			logger.Error("telegram handler failed", "err", err)
 		},
