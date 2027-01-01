@@ -5,15 +5,16 @@ import (
 	"strings"
 	"time"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/config"
-	"pixiv-tagbot/internal/telegram"
 )
 
 // handleSchedule implements /schedule:
 //   - /schedule               list scheduled presets and next run time
 //   - /schedule 名称 1h        set or update a preset's interval schedule
 //   - /schedule 名称 off      clear a preset's schedule
-func (s *Service) handleSchedule(ctx context.Context, msg *telegram.Message, args []string) error {
+func (s *Service) handleSchedule(ctx context.Context, msg *tele.Message, args []string) error {
 	if len(args) == 0 {
 		return s.reply(ctx, msg, s.schedulesText())
 	}

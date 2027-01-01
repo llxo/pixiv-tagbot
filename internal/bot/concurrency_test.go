@@ -63,7 +63,7 @@ func TestBothModeDownloadsOnceAndUploadsPhotoThenDocument(t *testing.T) {
 		t.Fatalf("uploads must stay photo-first then document: %+v", recs)
 	}
 	for i := range recs[0].items {
-		if recs[0].items[i].FilePath != recs[1].items[i].FilePath {
+		if recs[0].items[i].FileName == "" || recs[0].items[i].FileName != recs[1].items[i].FileName {
 			t.Fatalf("both uploads should reuse the same downloaded file: %+v vs %+v", recs[0].items[i], recs[1].items[i])
 		}
 	}

@@ -86,7 +86,7 @@ func TestLangCommandAndCallback(t *testing.T) {
 }
 
 func TestBotCommandsLocalized(t *testing.T) {
-	if got := BotCommands(l10n.En); len(got) == 0 || got[0].Command != "pick" || got[0].Description != "Pick and send artworks by tag or preset" {
+	if got := BotCommands(l10n.En); len(got) == 0 || got[0].Text != "pick" || got[0].Description != "Pick and send artworks by tag or preset" {
 		t.Fatalf("en commands=%+v", got)
 	}
 	if got := BotCommands(l10n.Ja); len(got) == 0 || !strings.Contains(got[0].Description, "抽選") {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -10,6 +9,8 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+
+	tele "gopkg.in/telebot.v4"
 
 	"pixiv-tagbot/internal/bot"
 	"pixiv-tagbot/internal/config"
@@ -19,7 +20,6 @@ import (
 	"pixiv-tagbot/internal/pixivapi"
 	"pixiv-tagbot/internal/settings"
 	"pixiv-tagbot/internal/taglearn"
-	"pixiv-tagbot/internal/telegram"
 )
 
 func main() {
@@ -51,7 +51,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	tg := telegram.NewBot(env.BotToken, env.APIURL)
+	tg, err := tele.NewBot(tele.Settings{
+		Token:       env.BotToken,
+		URL:         env.APIURL,
+		Synchronous: true,
+		Poller:      &backoffPoller{logger: logger, timeout: 30 * time.Second},
+		OnError: func(err error, c tele.Context) {
+			logger.Error("telegram handler failed", "err", err)
+		},
+	})
+	if err != nil {
+		return err
+	}
 	dl := downloader.New()
 
 	svc := bot.NewService(cfg, env.PresetsFile, env.AdminID, hist, settingsStore, pixivClient, tg, dl, logger)
@@ -88,57 +99,38 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	_ = tg.SetMyCommands(ctx, bot.BotCommands(l10n.FromSettings(settingsStore.Get().Language)))
+	_ = tg.SetCommands(bot.BotCommands(l10n.FromSettings(settingsStore.Get().Language)))
 
-	logger.Info("pixiv-tagbot started", "admin_id", env.AdminID, "presets", len(cfg.PresetList()), "presets_file", env.PresetsFile)
-	var offset int64
-	backoff := time.Second
-	for {
-		if ctx.Err() != nil {
+	dispatchMessage := func(c tele.Context) error {
+		msg := c.Message()
+		if msg == nil {
 			return nil
 		}
-		updates, err := tg.GetUpdates(ctx, offset, 30)
-		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-				return nil
+		if msg.AutomaticForward {
+			if err := svc.HandleDiscussionForward(ctx, msg); err != nil {
+				logger.Error("failed to handle discussion forward", "err", err)
 			}
-			logger.Error("telegram polling failed", "err", err, "retry_in", backoff.String())
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(backoff):
-			}
-			if backoff < 30*time.Second {
-				backoff *= 2
-				if backoff > 30*time.Second {
-					backoff = 30 * time.Second
-				}
-			}
-			continue
+			return nil
 		}
-		backoff = time.Second
-		for _, u := range updates {
-			if u.UpdateID >= offset {
-				offset = u.UpdateID + 1
-			}
-			if u.CallbackQuery != nil {
-				if err := svc.HandleCallbackQuery(ctx, u.CallbackQuery); err != nil {
-					logger.Error("failed to handle callback query", "err", err)
-				}
-				continue
-			}
-			if u.Message == nil {
-				continue
-			}
-			if u.Message.IsAutomaticForward {
-				if err := svc.HandleDiscussionForward(ctx, u.Message); err != nil {
-					logger.Error("failed to handle discussion forward", "err", err)
-				}
-				continue
-			}
-			if err := svc.HandleMessage(ctx, u.Message); err != nil {
-				logger.Error("failed to handle message", "err", err)
-			}
+		if err := svc.HandleMessage(ctx, msg); err != nil {
+			logger.Error("failed to handle message", "err", err)
 		}
+		return nil
 	}
+	tg.Handle(tele.OnText, dispatchMessage)
+	tg.Handle(tele.OnMedia, dispatchMessage)
+	tg.Handle(tele.OnCallback, func(c tele.Context) error {
+		if err := svc.HandleCallbackQuery(ctx, c.Callback()); err != nil {
+			logger.Error("failed to handle callback query", "err", err)
+		}
+		return nil
+	})
+
+	logger.Info("pixiv-tagbot started", "admin_id", env.AdminID, "presets", len(cfg.PresetList()), "presets_file", env.PresetsFile)
+	go func() {
+		<-ctx.Done()
+		tg.Stop()
+	}()
+	tg.Start()
+	return nil
 }

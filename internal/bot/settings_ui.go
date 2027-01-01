@@ -2,15 +2,15 @@ package bot
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"html"
 	"strconv"
 	"strings"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/l10n"
 	"pixiv-tagbot/internal/settings"
-	"pixiv-tagbot/internal/telegram"
 )
 
 const (
@@ -19,17 +19,8 @@ const (
 	pendingExclude = "exclude"
 )
 
-type inlineButton struct {
-	Text         string `json:"text"`
-	CallbackData string `json:"callback_data,omitempty"`
-}
-
-type inlineKeyboardMarkup struct {
-	InlineKeyboard [][]inlineButton `json:"inline_keyboard"`
-}
-
-func removeKeyboardMarkup() string {
-	return `{"remove_keyboard":true}`
+func removeKeyboardMarkup() *tele.ReplyMarkup {
+	return &tele.ReplyMarkup{RemoveKeyboard: true}
 }
 
 func mark(active bool, label string) string {
@@ -48,36 +39,36 @@ func containsInt(vals []int, v int) bool {
 	return false
 }
 
-func settingsPanelMarkup(st settings.Settings) string {
+func settingsPanelMarkup(st settings.Settings) *tele.ReplyMarkup {
 	lang := l10n.FromSettings(st.Language)
 	tr := func(id string) string { return l10n.T(lang, id, nil) }
-	rows := [][]inlineButton{
+	rows := [][]tele.InlineButton{
 		{
-			{Text: mark(st.Send == settings.SendPhoto, tr("settings.send.photo")), CallbackData: "set:send:photo"},
-			{Text: mark(st.Send == settings.SendDocument, tr("settings.send.document")), CallbackData: "set:send:document"},
-			{Text: mark(st.Send == settings.SendBoth, tr("settings.send.both")), CallbackData: "set:send:both"},
+			{Text: mark(st.Send == settings.SendPhoto, tr("settings.send.photo")), Data: "set:send:photo"},
+			{Text: mark(st.Send == settings.SendDocument, tr("settings.send.document")), Data: "set:send:document"},
+			{Text: mark(st.Send == settings.SendBoth, tr("settings.send.both")), Data: "set:send:both"},
 		},
 	}
 	numVals := []int{1, 2, 3, 5}
 	if !containsInt(numVals, st.Num) {
 		numVals = append(numVals, st.Num)
 	}
-	row := make([]inlineButton, 0, len(numVals))
+	row := make([]tele.InlineButton, 0, len(numVals))
 	for _, n := range numVals {
-		row = append(row, inlineButton{Text: mark(st.Num == n, strconv.Itoa(n)), CallbackData: fmt.Sprintf("set:num:%d", n)})
+		row = append(row, tele.InlineButton{Text: mark(st.Num == n, strconv.Itoa(n)), Data: fmt.Sprintf("set:num:%d", n)})
 	}
 	rows = append(rows, row)
 	rows = append(rows,
-		[]inlineButton{
-			{Text: mark(st.NSFW == "off", tr("settings.nsfw.off")), CallbackData: "set:nsfw:off"},
-			{Text: mark(st.NSFW == "r18", tr("settings.nsfw.r18")), CallbackData: "set:nsfw:r18"},
-			{Text: mark(st.NSFW == "all", tr("settings.nsfw.all")), CallbackData: "set:nsfw:all"},
+		[]tele.InlineButton{
+			{Text: mark(st.NSFW == "off", tr("settings.nsfw.off")), Data: "set:nsfw:off"},
+			{Text: mark(st.NSFW == "r18", tr("settings.nsfw.r18")), Data: "set:nsfw:r18"},
+			{Text: mark(st.NSFW == "all", tr("settings.nsfw.all")), Data: "set:nsfw:all"},
 		},
 	)
 	rows = append(rows,
-		[]inlineButton{
-			{Text: mark(st.ExcludeAI, tr("settings.ai.exclude")), CallbackData: "set:ai:exclude"},
-			{Text: mark(!st.ExcludeAI, tr("settings.ai.allow")), CallbackData: "set:ai:allow"},
+		[]tele.InlineButton{
+			{Text: mark(st.ExcludeAI, tr("settings.ai.exclude")), Data: "set:ai:exclude"},
+			{Text: mark(!st.ExcludeAI, tr("settings.ai.allow")), Data: "set:ai:allow"},
 		},
 	)
 	onlyIllust := false
@@ -88,9 +79,9 @@ func settingsPanelMarkup(st settings.Settings) string {
 		}
 	}
 	rows = append(rows,
-		[]inlineButton{
-			{Text: mark(onlyIllust, tr("settings.type.only_illust")), CallbackData: "set:type:illust"},
-			{Text: mark(!onlyIllust, tr("settings.type.illust_manga")), CallbackData: "set:type:all"},
+		[]tele.InlineButton{
+			{Text: mark(onlyIllust, tr("settings.type.only_illust")), Data: "set:type:illust"},
+			{Text: mark(!onlyIllust, tr("settings.type.illust_manga")), Data: "set:type:all"},
 		},
 	)
 	minVals := []int{50, 100, 300, 500, 1000}
@@ -103,13 +94,13 @@ func settingsPanelMarkup(st settings.Settings) string {
 		if end > len(minVals) {
 			end = len(minVals)
 		}
-		row = make([]inlineButton, 0, end-start)
+		row = make([]tele.InlineButton, 0, end-start)
 		for _, n := range minVals[start:end] {
 			label := strconv.Itoa(n)
 			if n == 0 {
 				label = tr("settings.unlimited")
 			}
-			row = append(row, inlineButton{Text: mark(st.MinBookmarks == n, label), CallbackData: fmt.Sprintf("set:min:%d", n)})
+			row = append(row, tele.InlineButton{Text: mark(st.MinBookmarks == n, label), Data: fmt.Sprintf("set:min:%d", n)})
 		}
 		rows = append(rows, row)
 	}
@@ -118,37 +109,36 @@ func settingsPanelMarkup(st settings.Settings) string {
 		limitVals = append(limitVals, st.Limit)
 	}
 	limitVals = append(limitVals, 0)
-	row = make([]inlineButton, 0, len(limitVals))
+	row = make([]tele.InlineButton, 0, len(limitVals))
 	for _, n := range limitVals {
 		label := strconv.Itoa(n)
 		if n == 0 {
 			label = tr("settings.unlimited")
 		}
-		row = append(row, inlineButton{Text: mark(st.Limit == n, label), CallbackData: fmt.Sprintf("set:limit:%d", n)})
+		row = append(row, tele.InlineButton{Text: mark(st.Limit == n, label), Data: fmt.Sprintf("set:limit:%d", n)})
 	}
 	rows = append(rows, row)
 	rows = append(rows,
-		[]inlineButton{
-			{Text: mark(st.Weight == "bookmarks", tr("settings.weight.bookmarks")), CallbackData: "set:weight:bookmarks"},
-			{Text: mark(st.Weight == "views", tr("settings.weight.views")), CallbackData: "set:weight:views"},
-			{Text: mark(st.Weight == "uniform", tr("settings.weight.uniform")), CallbackData: "set:weight:uniform"},
+		[]tele.InlineButton{
+			{Text: mark(st.Weight == "bookmarks", tr("settings.weight.bookmarks")), Data: "set:weight:bookmarks"},
+			{Text: mark(st.Weight == "views", tr("settings.weight.views")), Data: "set:weight:views"},
+			{Text: mark(st.Weight == "uniform", tr("settings.weight.uniform")), Data: "set:weight:uniform"},
 		},
 	)
 	if len(st.ExcludeTags) > 0 {
-		row = make([]inlineButton, 0, len(st.ExcludeTags))
+		row = make([]tele.InlineButton, 0, len(st.ExcludeTags))
 		for i, tag := range st.ExcludeTags {
-			row = append(row, inlineButton{Text: "❌ " + tag, CallbackData: "set:exdel:" + strconv.Itoa(i)})
+			row = append(row, tele.InlineButton{Text: "❌ " + tag, Data: "set:exdel:" + strconv.Itoa(i)})
 		}
 		rows = append(rows, row)
 	}
 	rows = append(rows,
-		[]inlineButton{
-			{Text: tr("settings.add_exclude"), CallbackData: "set:exadd"},
-			{Text: tr("settings.close"), CallbackData: "set:close"},
+		[]tele.InlineButton{
+			{Text: tr("settings.add_exclude"), Data: "set:exadd"},
+			{Text: tr("settings.close"), Data: "set:close"},
 		},
 	)
-	b, _ := json.Marshal(inlineKeyboardMarkup{InlineKeyboard: rows})
-	return string(b)
+	return &tele.ReplyMarkup{InlineKeyboard: rows}
 }
 
 func settingsPanelHTML(st settings.Settings) string {
@@ -201,7 +191,7 @@ func settingsPanelHTML(st settings.Settings) string {
 
 func (s *Service) sendSettingsPanel(ctx context.Context, chatID, replyTo int64) error {
 	st := s.settings.Get()
-	_, err := s.msg.SendRichMessage(ctx, chatID, settingsPanelHTML(st), replyTo, settingsPanelMarkup(st))
+	_, err := s.sendRichMessage(ctx, chatID, settingsPanelHTML(st), replyTo, settingsPanelMarkup(st))
 	return err
 }
 
@@ -227,52 +217,52 @@ func (s *Service) clearPending(chatID int64) {
 
 // HandleCallbackQuery handles inline button presses from the settings panel
 // and feedback messages.
-func (s *Service) HandleCallbackQuery(ctx context.Context, cq *telegram.CallbackQuery) error {
-	if cq == nil || cq.From == nil || cq.From.ID != s.adminID {
+func (s *Service) HandleCallbackQuery(ctx context.Context, cb *tele.Callback) error {
+	if cb == nil || cb.Sender == nil || cb.Sender.ID != s.adminID {
 		return nil
 	}
-	if err := s.msg.AnswerCallbackQuery(ctx, cq.ID); err != nil {
+	if err := s.bot.Respond(cb); err != nil {
 		s.log.Warn("failed to answer callback query", "err", err)
 	}
-	if cq.Message == nil {
+	if cb.Message == nil || cb.Message.Chat == nil {
 		return nil
 	}
-	chatID := cq.Message.Chat.ID
-	msgID := cq.Message.MessageID
-	switch cq.Data {
+	chatID := cb.Message.Chat.ID
+	msgID := int64(cb.Message.ID)
+	switch cb.Data {
 	case "pick:again":
-		msg := &telegram.Message{MessageID: msgID, From: cq.From, Chat: cq.Message.Chat, Text: "/pick"}
+		msg := &tele.Message{ID: cb.Message.ID, Sender: cb.Sender, Chat: cb.Message.Chat, Text: "/pick"}
 		return s.handleReroll(ctx, msg)
 	case "set:open":
 		return s.sendSettingsPanel(ctx, chatID, msgID)
 	case "set:exadd":
 		s.setPending(chatID, pendingExclude)
-		markup, _ := json.Marshal(inlineKeyboardMarkup{InlineKeyboard: [][]inlineButton{{
-			{Text: s.t("common.cancel"), CallbackData: "set:cancel"},
-		}}})
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, "<p>"+s.t("settings.exclude_prompt")+"</p>", string(markup))
+		markup := &tele.ReplyMarkup{InlineKeyboard: [][]tele.InlineButton{{
+			{Text: s.t("common.cancel"), Data: "set:cancel"},
+		}}}
+		return s.editRichMessage(ctx, chatID, msgID, "<p>"+s.t("settings.exclude_prompt")+"</p>", markup)
 	case "set:cancel":
 		s.clearPending(chatID)
 		st := s.settings.Get()
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, settingsPanelHTML(st), settingsPanelMarkup(st))
+		return s.editRichMessage(ctx, chatID, msgID, settingsPanelHTML(st), settingsPanelMarkup(st))
 	case "set:close":
 		s.clearPending(chatID)
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, "<p>"+s.t("settings.closed")+"</p>", "")
+		return s.editRichMessage(ctx, chatID, msgID, "<p>"+s.t("settings.closed")+"</p>", nil)
 	}
-	if strings.HasPrefix(cq.Data, langCallbackPrefix) {
-		return s.handleLangCallback(ctx, chatID, msgID, cq.Data)
+	if strings.HasPrefix(cb.Data, langCallbackPrefix) {
+		return s.handleLangCallback(ctx, chatID, msgID, cb.Data)
 	}
-	if strings.HasPrefix(cq.Data, "tagdict:") {
-		return s.handleTagDictCallback(ctx, chatID, msgID, cq.Data)
+	if strings.HasPrefix(cb.Data, "tagdict:") {
+		return s.handleTagDictCallback(ctx, chatID, msgID, cb.Data)
 	}
-	if strings.HasPrefix(cq.Data, "preset:") {
-		return s.handlePresetCallback(ctx, chatID, msgID, cq.Data)
+	if strings.HasPrefix(cb.Data, "preset:") {
+		return s.handlePresetCallback(ctx, chatID, msgID, cb.Data)
 	}
-	if strings.HasPrefix(cq.Data, "pub:") {
-		return s.handlePublishCallback(ctx, chatID, msgID, cq.Data)
+	if strings.HasPrefix(cb.Data, "pub:") {
+		return s.handlePublishCallback(ctx, chatID, msgID, cb.Data)
 	}
-	if strings.HasPrefix(cq.Data, "set:") {
-		return s.handleSettingsCallback(ctx, chatID, msgID, cq.Data)
+	if strings.HasPrefix(cb.Data, "set:") {
+		return s.handleSettingsCallback(ctx, chatID, msgID, cb.Data)
 	}
 	return nil
 }
@@ -347,5 +337,5 @@ func (s *Service) handleSettingsCallback(ctx context.Context, chatID, msgID int6
 		s.log.Error("failed to update settings", "data", data, "err", err)
 	}
 	st := s.settings.Get()
-	return s.msg.EditRichMessageText(ctx, chatID, msgID, settingsPanelHTML(st), settingsPanelMarkup(st))
+	return s.editRichMessage(ctx, chatID, msgID, settingsPanelHTML(st), settingsPanelMarkup(st))
 }

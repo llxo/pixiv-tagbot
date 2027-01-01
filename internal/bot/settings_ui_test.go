@@ -7,16 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/model"
 	"pixiv-tagbot/internal/settings"
-	"pixiv-tagbot/internal/telegram"
 )
 
-func adminCallback(data string) *telegram.CallbackQuery {
-	return &telegram.CallbackQuery{
+func adminCallback(data string) *tele.Callback {
+	return &tele.Callback{
 		ID:      "cb-" + data,
-		From:    &telegram.User{ID: 100},
-		Message: &telegram.Message{MessageID: 50, Chat: telegram.Chat{ID: 100, Type: "private"}},
+		Sender:  &tele.User{ID: 100},
+		Message: &tele.Message{ID: 50, Chat: &tele.Chat{ID: 100, Type: tele.ChatPrivate}},
 		Data:    data,
 	}
 }
@@ -101,7 +102,7 @@ func TestSettingsCallbacksUpdatePersist(t *testing.T) {
 	}
 
 	bad := adminCallback("set:num:5")
-	bad.From.ID = 999
+	bad.Sender.ID = 999
 	answersBefore := len(env.msg.answers)
 	if err := env.svc.HandleCallbackQuery(ctx, bad); err != nil {
 		t.Fatal(err)

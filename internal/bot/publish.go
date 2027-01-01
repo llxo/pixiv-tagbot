@@ -13,10 +13,11 @@ import (
 	"strings"
 	"time"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/config"
 	"pixiv-tagbot/internal/l10n"
 	"pixiv-tagbot/internal/model"
-	"pixiv-tagbot/internal/telegram"
 )
 
 const (
@@ -206,7 +207,7 @@ func (s *Service) handlePublishCallback(ctx context.Context, chatID, msgID int64
 	p := s.pendingPublish[token]
 	if p == nil {
 		s.publishMu.Unlock()
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, l10n.T(s.lang(), "publish.expired", nil), "")
+		return s.editRichMessage(ctx, chatID, msgID, l10n.T(s.lang(), "publish.expired", nil), nil)
 	}
 	if p.busy {
 		s.publishMu.Unlock()
@@ -216,7 +217,7 @@ func (s *Service) handlePublishCallback(ctx context.Context, chatID, msgID int64
 	art, r, body, pages := p.art, p.r, p.body, p.pages
 	s.publishMu.Unlock()
 
-	if err := s.msg.EditRichMessageText(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, s.t("publish.sending"), "", art.URL, false), ""); err != nil {
+	if err := s.editRichMessage(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, s.t("publish.sending"), "", art.URL, false), nil); err != nil {
 		s.log.Warn("failed to update feedback status", "artwork_id", art.ID, "stage", "sending", "err", err)
 	}
 
@@ -230,7 +231,7 @@ func (s *Service) handlePublishCallback(ctx context.Context, chatID, msgID int64
 			cur.busy = false
 		}
 		s.publishMu.Unlock()
-		if editErr := s.msg.EditRichMessageText(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, s.tf("publish.failed", map[string]any{"Err": escapeHTML(err.Error())}), token, art.URL, false), ""); editErr != nil {
+		if editErr := s.editRichMessage(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, s.tf("publish.failed", map[string]any{"Err": escapeHTML(err.Error())}), token, art.URL, false), nil); editErr != nil {
 			s.log.Warn("failed to update feedback status", "artwork_id", art.ID, "stage", "failed", "err", editErr)
 		}
 		return nil
@@ -240,7 +241,7 @@ func (s *Service) handlePublishCallback(ctx context.Context, chatID, msgID int64
 	delete(s.pendingPublish, token)
 	s.savePendingLocked()
 	s.publishMu.Unlock()
-	if err := s.msg.EditRichMessageText(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, "", "", art.URL, true), ""); err != nil {
+	if err := s.editRichMessage(ctx, chatID, msgID, renderFeedbackWithStatus(s.lang(), body, "", "", art.URL, true), nil); err != nil {
 		s.log.Warn("failed to update feedback status", "artwork_id", art.ID, "stage", "sent", "err", err)
 	}
 	return nil
@@ -325,14 +326,14 @@ func (s *Service) publishArtworkToChannel(ctx context.Context, art model.Artwork
 // HandleDiscussionForward catches the automatic forward of a channel post in
 // the linked discussion group and replies with the original documents, which
 // places them in the post's comment section.
-func (s *Service) HandleDiscussionForward(ctx context.Context, msg *telegram.Message) error {
-	if msg == nil || !msg.IsAutomaticForward || msg.ForwardOrigin == nil {
+func (s *Service) HandleDiscussionForward(ctx context.Context, msg *tele.Message) error {
+	if msg == nil || msg.Chat == nil || !msg.AutomaticForward || msg.Origin == nil {
 		return nil
 	}
-	if msg.ForwardOrigin.Type != "" && msg.ForwardOrigin.Type != "channel" {
+	if msg.Origin.Type != "" && msg.Origin.Type != "channel" {
 		return nil
 	}
-	channelMsgID := msg.ForwardOrigin.MessageID
+	channelMsgID := int64(msg.Origin.MessageID)
 	if channelMsgID == 0 {
 		return nil
 	}
@@ -354,8 +355,8 @@ func (s *Service) HandleDiscussionForward(ctx context.Context, msg *telegram.Mes
 	defer os.RemoveAll(pc.tempDir)
 	runCtx, cancel := context.WithTimeout(ctx, pickTimeout)
 	defer cancel()
-	sent, failed, _, _, _ := s.sendDownloaded(runCtx, commentGroupID, pc.art, pc.r, pc.docs, "document", false, msg.MessageID)
-	s.log.Info("originals sent to comment thread", "artwork_id", pc.art.ID, "thread_msg_id", msg.MessageID, "sent", sent, "failed", failed)
+	sent, failed, _, _, _ := s.sendDownloaded(runCtx, commentGroupID, pc.art, pc.r, pc.docs, "document", false, int64(msg.ID))
+	s.log.Info("originals sent to comment thread", "artwork_id", pc.art.ID, "thread_msg_id", msg.ID, "sent", sent, "failed", failed)
 	return nil
 }
 
@@ -478,7 +479,7 @@ func fetchCommentThreadTopMsgID(ctx context.Context, username string, postID, co
 	return top, nil
 }
 
-func (s *Service) handleCommentFillRequest(ctx context.Context, msg *telegram.Message, req commentFillRequest) error {
+func (s *Service) handleCommentFillRequest(ctx context.Context, msg *tele.Message, req commentFillRequest) error {
 	lang := s.lang()
 	s.publishMu.Lock()
 	channelID, commentGroupID := s.channelID, s.commentGroupID
@@ -486,10 +487,8 @@ func (s *Service) handleCommentFillRequest(ctx context.Context, msg *telegram.Me
 	if commentGroupID == 0 {
 		return errors.New(l10n.T(lang, "publish.no_comment_group", nil))
 	}
-	if g, ok := s.msg.(interface {
-		ChatUsername(context.Context, int64) (string, error)
-	}); ok && channelID != 0 {
-		if name, err := g.ChatUsername(ctx, channelID); err == nil && name != "" && !strings.EqualFold(name, req.channelUsername) {
+	if channelID != 0 {
+		if chat, err := s.bot.ChatByID(channelID); err == nil && chat != nil && chat.Username != "" && !strings.EqualFold(chat.Username, req.channelUsername) {
 			return errors.New(l10n.T(lang, "publish.wrong_channel_link", nil))
 		}
 	}

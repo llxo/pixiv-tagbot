@@ -2,23 +2,34 @@ package bot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/config"
 	"pixiv-tagbot/internal/history"
 	"pixiv-tagbot/internal/model"
 	"pixiv-tagbot/internal/settings"
-	"pixiv-tagbot/internal/telegram"
 )
+
+type albumItemRecord struct {
+	Kind     string
+	FilePath string
+	FileName string
+}
 
 type editRecord struct {
 	messageID int64
@@ -33,7 +44,12 @@ type sentRecord struct {
 	fileName string
 	filePath string
 	replyTo  int64
-	items    []telegram.AlbumItem
+	items    []albumItemRecord
+}
+
+type uploadedFile struct {
+	FileName string
+	Data     []byte
 }
 
 type fakeMessenger struct {
@@ -60,37 +76,235 @@ func (f *fakeMessenger) allocIDLocked() int64 {
 	return 1000 + f.nextMsgID
 }
 
-func (f *fakeMessenger) SendMessage(ctx context.Context, chatID int64, text string, replyTo int64) error {
-	return f.SendMessageMarkup(ctx, chatID, text, replyTo, "")
+func (f *fakeMessenger) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		fields, files := parseTelegramRequest(r)
+		chatID, _ := strconv.ParseInt(fields["chat_id"], 10, 64)
+		replyTo := parseReplyTo(fields)
+
+		writeOK := func(result any) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": result})
+		}
+		writeErr := func(err error) {
+			code, desc := telegramError(err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": code, "description": desc})
+		}
+		msgResult := func(id int64) map[string]any {
+			return map[string]any{"message_id": id, "chat": map[string]any{"id": chatID}}
+		}
+		richHTML := func() string {
+			var rich struct {
+				HTML string `json:"html"`
+			}
+			if err := json.Unmarshal([]byte(fields["rich_message"]), &rich); err == nil && rich.HTML != "" {
+				return rich.HTML
+			}
+			return fields["rich_message"]
+		}
+
+		switch method {
+		case "getChat":
+			writeOK(map[string]any{"id": chatID, "username": "yuriyes_channel"})
+		case "answerCallbackQuery":
+			f.mu.Lock()
+			f.answers = append(f.answers, fields["callback_query_id"])
+			f.mu.Unlock()
+			writeOK(true)
+		case "sendMessage":
+			text := fields["text"]
+			markup := fields["reply_markup"]
+			f.mu.Lock()
+			f.messages = append(f.messages, text)
+			f.messageMarkups = append(f.messageMarkups, markup)
+			f.replies = append(f.replies, replyTo)
+			id := f.allocIDLocked()
+			f.mu.Unlock()
+			writeOK(msgResult(id))
+		case "sendRichMessage":
+			html := richHTML()
+			recorded := fields["reply_markup"]
+			if recorded == "" {
+				recorded = html
+			}
+			f.mu.Lock()
+			f.messages = append(f.messages, html)
+			f.messageMarkups = append(f.messageMarkups, recorded)
+			f.replies = append(f.replies, replyTo)
+			f.nextRichID++
+			id := 900000 + f.nextRichID
+			f.richIDs = append(f.richIDs, id)
+			f.mu.Unlock()
+			writeOK(msgResult(id))
+		case "editMessageText":
+			text := fields["text"]
+			if _, ok := fields["rich_message"]; ok {
+				text = richHTML()
+			}
+			msgID, _ := strconv.ParseInt(fields["message_id"], 10, 64)
+			markup := fields["reply_markup"]
+			f.mu.Lock()
+			f.edits = append(f.edits, editRecord{messageID: msgID, text: text, markup: markup})
+			f.mu.Unlock()
+			writeOK(msgResult(msgID))
+		case "sendPhoto":
+			caption := fields["caption"]
+			fileName := files["photo"].FileName
+			f.mu.Lock()
+			f.photoCall++
+			call := f.photoCall
+			hook := f.photoHook
+			f.mu.Unlock()
+			if hook != nil {
+				if err := hook(call, caption); err != nil {
+					writeErr(err)
+					return
+				}
+			}
+			f.mu.Lock()
+			f.sent = append(f.sent, sentRecord{kind: "photo", chatID: chatID, caption: caption, fileName: fileName, replyTo: replyTo})
+			id := f.allocIDLocked()
+			f.mu.Unlock()
+			writeOK(msgResult(id))
+		case "sendDocument":
+			caption := fields["caption"]
+			fileName := files["document"].FileName
+			f.mu.Lock()
+			f.docCall++
+			call := f.docCall
+			hook := f.docHook
+			f.mu.Unlock()
+			if hook != nil {
+				if err := hook(call, fileName); err != nil {
+					writeErr(err)
+					return
+				}
+			}
+			f.mu.Lock()
+			f.sent = append(f.sent, sentRecord{kind: "document", chatID: chatID, caption: caption, fileName: fileName, replyTo: replyTo})
+			id := f.allocIDLocked()
+			f.mu.Unlock()
+			writeOK(msgResult(id))
+		case "sendMediaGroup":
+			var media []struct {
+				Type    string `json:"type"`
+				Media   string `json:"media"`
+				Caption string `json:"caption"`
+			}
+			_ = json.Unmarshal([]byte(fields["media"]), &media)
+			kind := ""
+			caption := ""
+			if len(media) > 0 {
+				kind = media[0].Type
+				caption = media[0].Caption
+			}
+			items := make([]albumItemRecord, len(media))
+			for i, m := range media {
+				name := strings.TrimPrefix(m.Media, "attach://")
+				items[i] = albumItemRecord{Kind: m.Type, FileName: files[name].FileName}
+			}
+			f.mu.Lock()
+			f.albumCall++
+			call := f.albumCall
+			hook := f.albumHook
+			f.mu.Unlock()
+			if hook != nil {
+				if err := hook(call, caption, kind); err != nil {
+					writeErr(err)
+					return
+				}
+			}
+			f.mu.Lock()
+			f.sent = append(f.sent, sentRecord{kind: "album_" + kind, chatID: chatID, caption: caption, replyTo: replyTo, items: items})
+			id := f.allocIDLocked()
+			f.mu.Unlock()
+			result := make([]map[string]any, len(media))
+			for i := range result {
+				result[i] = msgResult(id)
+			}
+			writeOK(result)
+		default:
+			writeOK(true)
+		}
+	})
 }
 
-func (f *fakeMessenger) SendMessageMarkup(ctx context.Context, chatID int64, text string, replyTo int64, replyMarkup string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.messages = append(f.messages, text)
-	f.messageMarkups = append(f.messageMarkups, replyMarkup)
-	f.replies = append(f.replies, replyTo)
-	return nil
-}
-
-func (f *fakeMessenger) SetMyCommands(ctx context.Context, commands []telegram.BotCommand) error {
-	return nil
-}
-
-func (f *fakeMessenger) SendRichMessage(ctx context.Context, chatID int64, html string, replyTo int64, replyMarkup string) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.messages = append(f.messages, html)
-	recorded := replyMarkup
-	if recorded == "" {
-		recorded = html
+func parseTelegramRequest(r *http.Request) (map[string]string, map[string]uploadedFile) {
+	fields := map[string]string{}
+	files := map[string]uploadedFile{}
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		if err := r.ParseMultipartForm(32 << 20); err != nil {
+			_, _ = io.Copy(io.Discard, r.Body)
+			return fields, files
+		}
+		for k, vs := range r.MultipartForm.Value {
+			if len(vs) > 0 {
+				fields[k] = vs[0]
+			}
+		}
+		for k, fhs := range r.MultipartForm.File {
+			if len(fhs) == 0 {
+				continue
+			}
+			fh := fhs[0]
+			file, err := fh.Open()
+			if err != nil {
+				continue
+			}
+			data, _ := io.ReadAll(file)
+			file.Close()
+			files[k] = uploadedFile{FileName: fh.Filename, Data: data}
+		}
+		return fields, files
 	}
-	f.messageMarkups = append(f.messageMarkups, recorded)
-	f.replies = append(f.replies, replyTo)
-	f.nextRichID++
-	msgID := 900000 + f.nextRichID
-	f.richIDs = append(f.richIDs, msgID)
-	return msgID, nil
+	body, _ := io.ReadAll(r.Body)
+	var raw map[string]any
+	_ = json.Unmarshal(body, &raw)
+	for k, v := range raw {
+		switch x := v.(type) {
+		case string:
+			fields[k] = x
+		default:
+			b, _ := json.Marshal(x)
+			fields[k] = string(b)
+		}
+	}
+	return fields, files
+}
+
+func parseReplyTo(fields map[string]string) int64 {
+	if v := fields["reply_to_message_id"]; v != "" {
+		n, _ := strconv.ParseInt(v, 10, 64)
+		return n
+	}
+	if v := fields["reply_parameters"]; v != "" {
+		var rp struct {
+			MessageID int64 `json:"message_id"`
+		}
+		if json.Unmarshal([]byte(v), &rp) == nil {
+			return rp.MessageID
+		}
+	}
+	return 0
+}
+
+func telegramError(err error) (int, string) {
+	var te *tele.Error
+	if errors.As(err, &te) {
+		code := te.Code
+		if code == 0 {
+			code = 400
+		}
+		desc := te.Description
+		if desc == "" {
+			desc = te.Message
+		}
+		return code, desc
+	}
+	return 400, err.Error()
 }
 
 func (f *fakeMessenger) lastRichMessageID() int64 {
@@ -100,27 +314,6 @@ func (f *fakeMessenger) lastRichMessageID() int64 {
 		return 0
 	}
 	return f.richIDs[len(f.richIDs)-1]
-}
-
-func (f *fakeMessenger) EditRichMessageText(ctx context.Context, chatID, messageID int64, html, replyMarkup string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.edits = append(f.edits, editRecord{messageID: messageID, text: html, markup: replyMarkup})
-	return nil
-}
-
-func (f *fakeMessenger) EditMessageText(ctx context.Context, chatID, messageID int64, text, replyMarkup string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.edits = append(f.edits, editRecord{messageID: messageID, text: text, markup: replyMarkup})
-	return nil
-}
-
-func (f *fakeMessenger) AnswerCallbackQuery(ctx context.Context, callbackID string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.answers = append(f.answers, callbackID)
-	return nil
 }
 
 func (f *fakeMessenger) lastMarkup() string {
@@ -139,55 +332,6 @@ func (f *fakeMessenger) lastEdit() editRecord {
 		return editRecord{}
 	}
 	return f.edits[len(f.edits)-1]
-}
-
-func (f *fakeMessenger) SendPhoto(ctx context.Context, chatID int64, photoPath, caption string, replyTo int64) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.photoCall++
-	if f.photoHook != nil {
-		if err := f.photoHook(f.photoCall, caption); err != nil {
-			return 0, err
-		}
-	}
-	f.sent = append(f.sent, sentRecord{kind: "photo", chatID: chatID, caption: caption, filePath: photoPath, replyTo: replyTo})
-	return f.allocIDLocked(), nil
-}
-
-func (f *fakeMessenger) SendDocument(ctx context.Context, chatID int64, filePath, fileName, caption string, replyTo int64) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.docCall++
-	if f.docHook != nil {
-		if err := f.docHook(f.docCall, fileName); err != nil {
-			return 0, err
-		}
-	}
-	f.sent = append(f.sent, sentRecord{kind: "document", chatID: chatID, caption: caption, fileName: fileName, filePath: filePath, replyTo: replyTo})
-	return f.allocIDLocked(), nil
-}
-
-func (f *fakeMessenger) SendAlbum(ctx context.Context, chatID int64, items []telegram.AlbumItem, caption string, replyTo int64) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.albumCall++
-	kind := ""
-	if len(items) > 0 {
-		kind = items[0].Kind
-	}
-	if f.albumHook != nil {
-		if err := f.albumHook(f.albumCall, caption, kind); err != nil {
-			return 0, err
-		}
-	}
-	f.sent = append(f.sent, sentRecord{
-		kind:    "album_" + kind,
-		chatID:  chatID,
-		caption: caption,
-		replyTo: replyTo,
-		items:   append([]telegram.AlbumItem(nil), items...),
-	})
-	return f.allocIDLocked(), nil
 }
 
 func (f *fakeMessenger) lastMessage() string {
@@ -341,21 +485,32 @@ func newTestEnv(t *testing.T, cfgJSON string) *testEnv {
 		t.Fatalf("settings.Load: %v", err)
 	}
 	msg := &fakeMessenger{}
+	srv := httptest.NewServer(msg.handler())
+	t.Cleanup(srv.Close)
+	tg, err := tele.NewBot(tele.Settings{
+		URL:         srv.URL,
+		Token:       "100:TEST",
+		Offline:     true,
+		Synchronous: true,
+	})
+	if err != nil {
+		t.Fatalf("NewBot: %v", err)
+	}
 	src := &fakeSource{}
 	dl := &fakeDownloader{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := NewService(cfg, presetsPath, 100, hist, st, src, msg, dl, logger)
+	svc := NewService(cfg, presetsPath, 100, hist, st, src, tg, dl, logger)
 	svc.searchCacheTTL = 0 // deterministic tests; dedicated cache test enables it
 	t.Cleanup(svc.CleanupPendingTemps)
 	return &testEnv{svc: svc, cfg: cfg, msg: msg, src: src, dl: dl, hist: hist, settings: st, presets: presetsPath, dir: dir}
 }
 
-func adminMsg(text string) *telegram.Message {
-	return &telegram.Message{
-		MessageID: 1,
-		From:      &telegram.User{ID: 100},
-		Chat:      telegram.Chat{ID: 100},
-		Text:      text,
+func adminMsg(text string) *tele.Message {
+	return &tele.Message{
+		ID:     1,
+		Sender: &tele.User{ID: 100},
+		Chat:   &tele.Chat{ID: 100},
+		Text:   text,
 	}
 }
 
@@ -372,7 +527,7 @@ func TestAuthHelpIdPresets(t *testing.T) {
 
 	// non-admin ignored
 	other := adminMsg("/help")
-	other.From.ID = 999
+	other.Sender.ID = 999
 	if err := env.svc.HandleMessage(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +705,7 @@ func TestPickPhotoTooBigShowsTelegramError(t *testing.T) {
 	env := newTestEnv(t, baseCfg)
 	env.src.searchWorks = []model.Artwork{makeArt(77, "風景")}
 	env.msg.photoHook = func(call int, caption string) error {
-		return &telegram.APIError{Code: 400, Description: "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes"}
+		return tele.NewError(400, "Bad Request: file of size 20091753 bytes is too big for a photo; the maximum size is 10485760 bytes")
 	}
 	if err := env.svc.HandleMessage(context.Background(), adminMsg("/pick @风景")); err != nil {
 		t.Fatal(err)
@@ -628,7 +783,7 @@ func TestPickFailedArtworkDoesNotLoop(t *testing.T) {
 	env.src.searchWorks = []model.Artwork{makeArt(1, "百合"), makeArt(2, "百合")}
 	env.msg.photoHook = func(call int, caption string) error {
 		if strings.Contains(caption, "T1") {
-			return &telegram.APIError{Code: 400, Description: "Bad Request: failed to send message #1 with the error message \"PHOTO_INVALID_DIMENSIONS\""}
+			return tele.NewError(400, "Bad Request: failed to send message #1 with the error message \"PHOTO_INVALID_DIMENSIONS\"")
 		}
 		return nil
 	}

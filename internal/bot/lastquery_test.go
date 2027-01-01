@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/model"
-	"pixiv-tagbot/internal/telegram"
 )
 
 func TestLastQueryPersistsAcrossRestart(t *testing.T) {
@@ -71,10 +72,10 @@ func TestHistoricalFeedbackRerollUsesOwnQuery(t *testing.T) {
 
 	clickAgain := func(svc *Service, msgID int64) {
 		t.Helper()
-		cq := &telegram.CallbackQuery{
+		cq := &tele.Callback{
 			ID:      "cb-again",
-			From:    &telegram.User{ID: 100},
-			Message: &telegram.Message{MessageID: msgID, Chat: telegram.Chat{ID: 100, Type: "private"}},
+			Sender:  &tele.User{ID: 100},
+			Message: &tele.Message{ID: int(msgID), Chat: &tele.Chat{ID: 100, Type: tele.ChatPrivate}},
 			Data:    "pick:again",
 		}
 		if err := svc.HandleCallbackQuery(ctx, cq); err != nil {

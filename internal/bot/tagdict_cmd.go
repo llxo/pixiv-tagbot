@@ -6,9 +6,10 @@ import (
 	"runtime/debug"
 	"strings"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/l10n"
 	"pixiv-tagbot/internal/tagdict"
-	"pixiv-tagbot/internal/telegram"
 )
 
 const (
@@ -42,49 +43,49 @@ func (s *Service) tagdictPanelHTML(note string) string {
 }
 
 func (s *Service) sendTagDictPanel(ctx context.Context, chatID, replyTo int64, note string) error {
-	_, err := s.msg.SendRichMessage(ctx, chatID, s.tagdictPanelHTML(note), replyTo, "")
+	_, err := s.sendRichMessage(ctx, chatID, s.tagdictPanelHTML(note), replyTo, nil)
 	return err
 }
 
 func (s *Service) editTagDictPanel(ctx context.Context, chatID, msgID int64, note string) error {
-	return s.msg.EditRichMessageText(ctx, chatID, msgID, s.tagdictPanelHTML(note), "")
+	return s.editRichMessage(ctx, chatID, msgID, s.tagdictPanelHTML(note), nil)
 }
 
 func (s *Service) sendTagDictResult(ctx context.Context, chatID, replyTo int64, text string) error {
-	_, err := s.msg.SendRichMessage(ctx, chatID, "<p>"+escapeHTML(text)+"</p>", replyTo, "")
+	_, err := s.sendRichMessage(ctx, chatID, "<p>"+escapeHTML(text)+"</p>", replyTo, nil)
 	return err
 }
 
-func (s *Service) handleTagDict(ctx context.Context, msg *telegram.Message, args []string) error {
+func (s *Service) handleTagDict(ctx context.Context, msg *tele.Message, args []string) error {
 	if s.learn == nil {
-		return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, s.t("tagdict.disabled"))
+		return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), s.t("tagdict.disabled"))
 	}
 	if len(args) == 0 {
-		return s.sendTagDictPanel(ctx, msg.Chat.ID, msg.MessageID, "")
+		return s.sendTagDictPanel(ctx, msg.Chat.ID, int64(msg.ID), "")
 	}
 	if len(args) == 1 {
 		switch strings.ToLower(args[0]) {
 		case "download":
 			note, err := s.downloadTagDict(ctx)
 			if err != nil {
-				return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, s.tf("tagdict.download_failed", map[string]any{"Err": err.Error()}))
+				return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), s.tf("tagdict.download_failed", map[string]any{"Err": err.Error()}))
 			}
-			return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, note)
+			return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), note)
 		case "rebuild":
 			note, err := s.rebuildTagDict()
 			if err != nil {
-				return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, s.tf("tagdict.rebuild_failed", map[string]any{"Err": err.Error()}))
+				return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), s.tf("tagdict.rebuild_failed", map[string]any{"Err": err.Error()}))
 			}
-			return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, note)
+			return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), note)
 		case "restore":
 			note, err := s.restoreTagDict()
 			if err != nil {
-				return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, s.tf("tagdict.restore_failed", map[string]any{"Err": err.Error()}))
+				return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), s.tf("tagdict.restore_failed", map[string]any{"Err": err.Error()}))
 			}
-			return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, note)
+			return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), note)
 		}
 	}
-	return s.sendTagDictResult(ctx, msg.Chat.ID, msg.MessageID, s.t("tagdict.usage"))
+	return s.sendTagDictResult(ctx, msg.Chat.ID, int64(msg.ID), s.t("tagdict.usage"))
 }
 
 func (s *Service) handleTagDictCallback(ctx context.Context, chatID, msgID int64, data string) error {

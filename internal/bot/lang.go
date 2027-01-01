@@ -5,26 +5,27 @@ import (
 	"fmt"
 	"strings"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/l10n"
 	"pixiv-tagbot/internal/settings"
-	"pixiv-tagbot/internal/telegram"
 )
 
 const langCallbackPrefix = "lang:set:"
 
 // BotCommands returns the Telegram command menu in the given language.
-func BotCommands(lang l10n.Lang) []telegram.BotCommand {
-	return []telegram.BotCommand{
-		{Command: "pick", Description: l10n.T(lang, "cmd.desc.pick", nil)},
-		{Command: "settings", Description: l10n.T(lang, "cmd.desc.settings", nil)},
-		{Command: "schedule", Description: l10n.T(lang, "cmd.desc.schedule", nil)},
-		{Command: "save", Description: l10n.T(lang, "cmd.desc.save", nil)},
-		{Command: "presets", Description: l10n.T(lang, "cmd.desc.presets", nil)},
-		{Command: "refresh", Description: l10n.T(lang, "cmd.desc.refresh", nil)},
-		{Command: "tagdict", Description: l10n.T(lang, "cmd.desc.tagdict", nil)},
-		{Command: "lang", Description: l10n.T(lang, "cmd.desc.lang", nil)},
-		{Command: "id", Description: l10n.T(lang, "cmd.desc.chat_id", nil)},
-		{Command: "help", Description: l10n.T(lang, "cmd.desc.help", nil)},
+func BotCommands(lang l10n.Lang) []tele.Command {
+	return []tele.Command{
+		{Text: "pick", Description: l10n.T(lang, "cmd.desc.pick", nil)},
+		{Text: "settings", Description: l10n.T(lang, "cmd.desc.settings", nil)},
+		{Text: "schedule", Description: l10n.T(lang, "cmd.desc.schedule", nil)},
+		{Text: "save", Description: l10n.T(lang, "cmd.desc.save", nil)},
+		{Text: "presets", Description: l10n.T(lang, "cmd.desc.presets", nil)},
+		{Text: "refresh", Description: l10n.T(lang, "cmd.desc.refresh", nil)},
+		{Text: "tagdict", Description: l10n.T(lang, "cmd.desc.tagdict", nil)},
+		{Text: "lang", Description: l10n.T(lang, "cmd.desc.lang", nil)},
+		{Text: "id", Description: l10n.T(lang, "cmd.desc.chat_id", nil)},
+		{Text: "help", Description: l10n.T(lang, "cmd.desc.help", nil)},
 	}
 }
 
@@ -44,31 +45,31 @@ func langPanelHTML(lang l10n.Lang) string {
 
 func (s *Service) sendLangPanel(ctx context.Context, chatID, replyTo int64) error {
 	lang := s.lang()
-	_, err := s.msg.SendRichMessage(ctx, chatID, langPanelHTML(lang), replyTo, "")
+	_, err := s.sendRichMessage(ctx, chatID, langPanelHTML(lang), replyTo, nil)
 	return err
 }
 
 func (s *Service) sendLangRich(ctx context.Context, chatID, replyTo int64, html string) error {
-	_, err := s.msg.SendRichMessage(ctx, chatID, "<p>"+html+"</p>", replyTo, "")
+	_, err := s.sendRichMessage(ctx, chatID, "<p>"+html+"</p>", replyTo, nil)
 	return err
 }
 
-func (s *Service) handleLang(ctx context.Context, msg *telegram.Message, args []string) error {
+func (s *Service) handleLang(ctx context.Context, msg *tele.Message, args []string) error {
 	if len(args) == 0 {
-		return s.sendLangPanel(ctx, msg.Chat.ID, msg.MessageID)
+		return s.sendLangPanel(ctx, msg.Chat.ID, int64(msg.ID))
 	}
 	if len(args) != 1 {
-		return s.sendLangRich(ctx, msg.Chat.ID, msg.MessageID, s.t("lang.usage"))
+		return s.sendLangRich(ctx, msg.Chat.ID, int64(msg.ID), s.t("lang.usage"))
 	}
 	lang, ok := l10n.Parse(args[0])
 	if !ok {
-		return s.sendLangRich(ctx, msg.Chat.ID, msg.MessageID, s.tf("lang.unsupported", map[string]any{"Lang": escapeHTML(strings.TrimSpace(args[0]))}))
+		return s.sendLangRich(ctx, msg.Chat.ID, int64(msg.ID), s.tf("lang.unsupported", map[string]any{"Lang": escapeHTML(strings.TrimSpace(args[0]))}))
 	}
 	if err := s.setLanguage(ctx, lang); err != nil {
 		s.log.Error("failed to switch language", "err", err)
-		return s.sendLangRich(ctx, msg.Chat.ID, msg.MessageID, s.tf("service.settings_save_failed", map[string]any{"Err": escapeHTML(err.Error())}))
+		return s.sendLangRich(ctx, msg.Chat.ID, int64(msg.ID), s.tf("service.settings_save_failed", map[string]any{"Err": escapeHTML(err.Error())}))
 	}
-	return s.sendLangRich(ctx, msg.Chat.ID, msg.MessageID, s.tf("lang.switched", map[string]any{"Name": l10n.NativeName(lang)}))
+	return s.sendLangRich(ctx, msg.Chat.ID, int64(msg.ID), s.tf("lang.switched", map[string]any{"Name": l10n.NativeName(lang)}))
 }
 
 func (s *Service) handleLangCallback(ctx context.Context, chatID, msgID int64, data string) error {
@@ -80,7 +81,7 @@ func (s *Service) handleLangCallback(ctx context.Context, chatID, msgID int64, d
 		s.log.Error("failed to switch language", "err", err)
 		return s.sendLangRich(ctx, chatID, msgID, s.tf("service.settings_save_failed", map[string]any{"Err": escapeHTML(err.Error())}))
 	}
-	return s.msg.EditRichMessageText(ctx, chatID, msgID, langPanelHTML(lang), "")
+	return s.editRichMessage(ctx, chatID, msgID, langPanelHTML(lang), nil)
 }
 
 func (s *Service) setLanguage(ctx context.Context, lang l10n.Lang) error {
@@ -93,7 +94,7 @@ func (s *Service) setLanguage(ctx context.Context, lang l10n.Lang) error {
 	if _, _, err := s.ApplyTagDictLanguage(); err != nil {
 		s.log.Warn("failed to apply tag dictionary for language", "err", err)
 	}
-	if err := s.msg.SetMyCommands(ctx, BotCommands(lang)); err != nil {
+	if err := s.bot.SetCommands(BotCommands(lang)); err != nil {
 		s.log.Warn("failed to update bot commands", "err", err)
 	}
 	return nil

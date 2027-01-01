@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
+	tele "gopkg.in/telebot.v4"
+
 	"pixiv-tagbot/internal/model"
-	"pixiv-tagbot/internal/telegram"
 )
 
 func TestPublishFlowPreviewApproveAndComments(t *testing.T) {
@@ -48,10 +49,18 @@ func TestPublishFlowPreviewApproveAndComments(t *testing.T) {
 		t.Fatalf("feedback rich message missing publish/reroll buttons: %s", env.msg.lastMessage())
 	}
 
-	cq := &telegram.CallbackQuery{
+	token := strings.TrimPrefix(approveData, "pub:")
+	env.svc.publishMu.Lock()
+	pending := env.svc.pendingPublish[token]
+	env.svc.publishMu.Unlock()
+	if pending == nil || len(pending.pages) == 0 {
+		t.Fatal("pending publish missing preview pages")
+	}
+	previewPath := pending.pages[0].path
+	cq := &tele.Callback{
 		ID:      "cb1",
-		From:    &telegram.User{ID: adminChat},
-		Message: &telegram.Message{MessageID: 500, Chat: telegram.Chat{ID: adminChat}},
+		Sender:  &tele.User{ID: adminChat},
+		Message: &tele.Message{ID: 500, Chat: &tele.Chat{ID: adminChat}},
 		Data:    approveData,
 	}
 	if err := env.svc.HandleCallbackQuery(ctx, cq); err != nil {
@@ -69,19 +78,28 @@ func TestPublishFlowPreviewApproveAndComments(t *testing.T) {
 	if got := len(env.dl.urls); got != 1 {
 		t.Fatalf("publish should reuse preview download without downloading again, got %v", env.dl.urls)
 	}
-	if recs[1].filePath == recs[0].filePath {
-		t.Fatalf("publish should move preview file into its own temp dir: %q", recs[1].filePath)
-	}
-	if _, err := os.Stat(recs[0].filePath); !os.IsNotExist(err) {
+	if _, err := os.Stat(previewPath); !os.IsNotExist(err) {
 		t.Fatalf("preview file should be moved away, stat err=%v", err)
+	}
+	env.svc.publishMu.Lock()
+	pc := env.svc.pendingComments[channelMsg]
+	env.svc.publishMu.Unlock()
+	if pc == nil || len(pc.docs) == 0 {
+		t.Fatal("approved publish should queue original documents for comments")
+	}
+	if pc.docs[0].path == previewPath {
+		t.Fatalf("publish should move preview file into its own temp dir: %q", pc.docs[0].path)
+	}
+	if _, err := os.Stat(pc.docs[0].path); err != nil {
+		t.Fatalf("moved original should exist: %v", err)
 	}
 
 	// Telegram auto-forwards the channel post into the linked discussion group.
-	fwd := &telegram.Message{
-		MessageID:          forwardRoot,
-		Chat:               telegram.Chat{ID: commentGrp, Type: "supergroup"},
-		IsAutomaticForward: true,
-		ForwardOrigin:      &telegram.MessageOrigin{Type: "channel", MessageID: channelMsg},
+	fwd := &tele.Message{
+		ID:               int(forwardRoot),
+		Chat:             &tele.Chat{ID: commentGrp, Type: tele.ChatSuperGroup},
+		AutomaticForward: true,
+		Origin:           &tele.MessageOrigin{Type: "channel", MessageID: int(channelMsg)},
 	}
 	if err := env.svc.HandleDiscussionForward(ctx, fwd); err != nil {
 		t.Fatal(err)
@@ -97,8 +115,8 @@ func TestPublishFlowPreviewApproveAndComments(t *testing.T) {
 	if got := len(env.dl.urls); got != 1 {
 		t.Fatalf("comment should reuse channel download, got %v", env.dl.urls)
 	}
-	if recs[1].filePath == "" || recs[1].filePath != comment.filePath {
-		t.Fatalf("comment should upload the same downloaded file: channel=%q comment=%q", recs[1].filePath, comment.filePath)
+	if recs[1].fileName != comment.fileName {
+		t.Fatalf("comment should upload the same downloaded file: channel=%q comment=%q", recs[1].fileName, comment.fileName)
 	}
 	if edit := env.msg.lastEdit(); !strings.Contains(edit.text, `data="pub:sent"`) || !strings.Contains(edit.text, "发送成功</tg-button>") || strings.Contains(edit.text, `type="disabled"`) {
 		t.Fatalf("successful publish should show normal 已发送 button: %q", edit.text)
@@ -196,10 +214,6 @@ func TestPublishFallsBackWhenPreviewTempCleaned(t *testing.T) {
 	if len(recs) != 1 || len(env.dl.urls) != 1 {
 		t.Fatalf("preview downloads=%v recs=%+v", env.dl.urls, recs)
 	}
-	previewDir := filepath.Dir(recs[0].filePath)
-	if err := os.RemoveAll(previewDir); err != nil {
-		t.Fatal(err)
-	}
 	approveData := ""
 	if m := regexp.MustCompile(`data="(pub:[^"]+)"`).FindStringSubmatch(env.msg.lastMessage()); len(m) > 1 {
 		approveData = m[1]
@@ -207,10 +221,20 @@ func TestPublishFallsBackWhenPreviewTempCleaned(t *testing.T) {
 	if approveData == "" {
 		t.Fatalf("approve button missing: %s", env.msg.lastMessage())
 	}
-	cq := &telegram.CallbackQuery{
+	token := strings.TrimPrefix(approveData, "pub:")
+	env.svc.publishMu.Lock()
+	pending := env.svc.pendingPublish[token]
+	env.svc.publishMu.Unlock()
+	if pending == nil || len(pending.pages) == 0 {
+		t.Fatal("pending publish missing preview pages")
+	}
+	if err := os.RemoveAll(filepath.Dir(pending.pages[0].path)); err != nil {
+		t.Fatal(err)
+	}
+	cq := &tele.Callback{
 		ID:      "cb-cleaned",
-		From:    &telegram.User{ID: adminChat},
-		Message: &telegram.Message{MessageID: 500, Chat: telegram.Chat{ID: adminChat}},
+		Sender:  &tele.User{ID: adminChat},
+		Message: &tele.Message{ID: 500, Chat: &tele.Chat{ID: adminChat}},
 		Data:    approveData,
 	}
 	if err := env.svc.HandleCallbackQuery(ctx, cq); err != nil {
@@ -257,10 +281,10 @@ func TestPendingPublishSurvivesRestart(t *testing.T) {
 	if err := fresh.svc.LoadPendingPublish(pendingPath); err != nil {
 		t.Fatal(err)
 	}
-	cq := &telegram.CallbackQuery{
+	cq := &tele.Callback{
 		ID:      "cb-restart",
-		From:    &telegram.User{ID: adminChat},
-		Message: &telegram.Message{MessageID: 500, Chat: telegram.Chat{ID: adminChat}},
+		Sender:  &tele.User{ID: adminChat},
+		Message: &tele.Message{ID: 500, Chat: &tele.Chat{ID: adminChat}},
 		Data:    approveData,
 	}
 	if err := fresh.svc.HandleCallbackQuery(ctx, cq); err != nil {

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	tele "gopkg.in/telebot.v4"
 	"pixiv-tagbot/internal/caption"
 	"pixiv-tagbot/internal/config"
 	"pixiv-tagbot/internal/filter"
@@ -24,22 +25,7 @@ import (
 	"pixiv-tagbot/internal/settings"
 	"pixiv-tagbot/internal/tagdict"
 	"pixiv-tagbot/internal/taglearn"
-	"pixiv-tagbot/internal/telegram"
 )
-
-// Messenger is the Telegram sending interface used by the service.
-type Messenger interface {
-	SendMessage(ctx context.Context, chatID int64, text string, replyTo int64) error
-	SendMessageMarkup(ctx context.Context, chatID int64, text string, replyTo int64, replyMarkup string) error
-	SendRichMessage(ctx context.Context, chatID int64, html string, replyTo int64, replyMarkup string) (int64, error)
-	EditMessageText(ctx context.Context, chatID, messageID int64, text, replyMarkup string) error
-	EditRichMessageText(ctx context.Context, chatID, messageID int64, html, replyMarkup string) error
-	AnswerCallbackQuery(ctx context.Context, callbackID string) error
-	SendPhoto(ctx context.Context, chatID int64, photoPath, caption string, replyTo int64) (int64, error)
-	SendDocument(ctx context.Context, chatID int64, filePath, fileName, caption string, replyTo int64) (int64, error)
-	SendAlbum(ctx context.Context, chatID int64, items []telegram.AlbumItem, caption string, replyTo int64) (int64, error)
-	SetMyCommands(ctx context.Context, commands []telegram.BotCommand) error
-}
 
 // Source is the Pixiv artwork source interface.
 type Source interface {
@@ -92,7 +78,7 @@ type Service struct {
 	history     *history.Store
 	settings    *settings.Store
 	source      Source
-	msg         Messenger
+	bot         *tele.Bot
 	dl          Downloader
 	log         *slog.Logger
 	now         func() time.Time
@@ -152,7 +138,7 @@ type candidateCacheEntry struct {
 }
 
 // NewService creates the bot service.
-func NewService(cfg *config.Config, presetsPath string, adminID int64, hist *history.Store, settingsStore *settings.Store, source Source, msg Messenger, dl Downloader, log *slog.Logger) *Service {
+func NewService(cfg *config.Config, presetsPath string, adminID int64, hist *history.Store, settingsStore *settings.Store, source Source, bot *tele.Bot, dl Downloader, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -162,7 +148,7 @@ func NewService(cfg *config.Config, presetsPath string, adminID int64, hist *his
 		history:         hist,
 		settings:        settingsStore,
 		source:          source,
-		msg:             msg,
+		bot:             bot,
 		dl:              dl,
 		log:             log,
 		now:             time.Now,
@@ -224,13 +210,13 @@ func (s *Service) tn(id string, count int, data map[string]any) string {
 	return l10n.TPlural(s.lang(), id, count, data)
 }
 
-func (s *Service) reply(ctx context.Context, msg *telegram.Message, text string) error {
-	return s.msg.SendMessage(ctx, msg.Chat.ID, text, msg.MessageID)
+func (s *Service) reply(ctx context.Context, msg *tele.Message, text string) error {
+	return s.sendMessage(ctx, msg.Chat.ID, text, int64(msg.ID))
 }
 
 // HandleMessage processes one incoming Telegram message. Non-admin users are ignored.
-func (s *Service) HandleMessage(ctx context.Context, msg *telegram.Message) error {
-	if msg == nil || msg.From == nil || msg.From.ID != s.adminID {
+func (s *Service) HandleMessage(ctx context.Context, msg *tele.Message) error {
+	if msg == nil || msg.Chat == nil || msg.Sender == nil || msg.Sender.ID != s.adminID {
 		return nil
 	}
 	cmd, ok := ParseCommand(msg.Text)
@@ -240,11 +226,11 @@ func (s *Service) HandleMessage(ctx context.Context, msg *telegram.Message) erro
 	s.clearPending(msg.Chat.ID)
 	switch cmd.Name {
 	case "start", "help":
-		return s.msg.SendMessageMarkup(ctx, msg.Chat.ID, s.t("help.text"), msg.MessageID, removeKeyboardMarkup())
+		return s.sendMessageMarkup(ctx, msg.Chat.ID, s.t("help.text"), int64(msg.ID), removeKeyboardMarkup())
 	case "id":
 		return s.reply(ctx, msg, fmt.Sprintf("chat_id: <code>%d</code>", msg.Chat.ID))
 	case "presets":
-		return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, "")
+		return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), "")
 	case "pick":
 		return s.handlePick(ctx, msg, cmd.Args)
 	case "lang":
@@ -254,7 +240,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *telegram.Message) erro
 	case "schedule":
 		return s.handleSchedule(ctx, msg, cmd.Args)
 	case "settings":
-		return s.sendSettingsPanel(ctx, msg.Chat.ID, msg.MessageID)
+		return s.sendSettingsPanel(ctx, msg.Chat.ID, int64(msg.ID))
 	case "cancel":
 		return s.reply(ctx, msg, s.t("common.cancelled"))
 	case "tagdict":
@@ -266,7 +252,7 @@ func (s *Service) HandleMessage(ctx context.Context, msg *telegram.Message) erro
 	}
 }
 
-func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) error {
+func (s *Service) handlePlainText(ctx context.Context, msg *tele.Message) error {
 	text := strings.TrimSpace(msg.Text)
 	if text == "" {
 		return nil
@@ -284,7 +270,7 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 		name, ok := s.getScheduleTarget(msg.Chat.ID)
 		if !ok {
 			s.clearPending(msg.Chat.ID)
-			return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, "")
+			return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), "")
 		}
 		expr := strings.TrimSpace(text)
 		if strings.EqualFold(expr, "off") {
@@ -295,7 +281,7 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 			if err := s.reloadPresetsFromDisk(); err != nil {
 				return s.reply(ctx, msg, s.tf("service.schedule_cancelled_reload_failed", map[string]any{"Err": escapeHTML(err.Error())}))
 			}
-			return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, s.tf("service.schedule_cancelled", map[string]any{"Name": escapeHTML(name)}))
+			return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), s.tf("service.schedule_cancelled", map[string]any{"Name": escapeHTML(name)}))
 		}
 		interval, err := config.ParseSchedule(expr)
 		if err != nil {
@@ -315,13 +301,13 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 			"Expr": escapeHTML(expr),
 			"Next": next.Format("2006-01-02 15:04"),
 		})
-		return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, note)
+		return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), note)
 	}
 	if s.getPending(msg.Chat.ID) == pendingRename {
 		oldName, ok := s.getRenameTarget(msg.Chat.ID)
 		if !ok {
 			s.clearPending(msg.Chat.ID)
-			return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, "")
+			return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), "")
 		}
 		newName := strings.TrimSpace(strings.TrimPrefix(text, "@"))
 		if err := config.RenamePreset(s.presetsPath, oldName, newName); err != nil {
@@ -335,7 +321,7 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 		if oldName == newName {
 			note = s.tf("service.rename_unchanged", map[string]any{"Name": escapeHTML(newName)})
 		}
-		return s.sendPresetsPanel(ctx, msg.Chat.ID, msg.MessageID, note)
+		return s.sendPresetsPanel(ctx, msg.Chat.ID, int64(msg.ID), note)
 	}
 	if s.getPending(msg.Chat.ID) == pendingExclude {
 		fields := strings.Fields(text)
@@ -349,11 +335,11 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 			return s.reply(ctx, msg, s.tf("service.settings_save_failed", map[string]any{"Err": escapeHTML(err.Error())}))
 		}
 		s.clearPending(msg.Chat.ID)
-		return s.sendSettingsPanel(ctx, msg.Chat.ID, msg.MessageID)
+		return s.sendSettingsPanel(ctx, msg.Chat.ID, int64(msg.ID))
 	}
 	switch text {
 	case btnSettings:
-		return s.sendSettingsPanel(ctx, msg.Chat.ID, msg.MessageID)
+		return s.sendSettingsPanel(ctx, msg.Chat.ID, int64(msg.ID))
 	case btnReroll:
 		return s.handleReroll(ctx, msg)
 	}
@@ -366,7 +352,7 @@ func (s *Service) handlePlainText(ctx context.Context, msg *telegram.Message) er
 	return s.handlePick(ctx, msg, strings.Fields(text))
 }
 
-func (s *Service) handleRefresh(ctx context.Context, msg *telegram.Message) error {
+func (s *Service) handleRefresh(ctx context.Context, msg *tele.Message) error {
 	s.cacheMu.Lock()
 	n := len(s.candidateCache)
 	s.candidateCache = make(map[string]candidateCacheEntry)
@@ -455,7 +441,7 @@ func resolvePickBase(cfg *config.Config, args []string, lang l10n.Lang) (config.
 	return cfg.DefaultPreset("direct"), args, nil
 }
 
-func (s *Service) handlePick(ctx context.Context, msg *telegram.Message, args []string) error {
+func (s *Service) handlePick(ctx context.Context, msg *tele.Message, args []string) error {
 	cfg := s.currentConfig()
 	if len(args) == 0 {
 		return s.handleReroll(ctx, msg)
@@ -479,8 +465,8 @@ func (s *Service) handlePick(ctx context.Context, msg *telegram.Message, args []
 	return s.executePickAndReply(ctx, msg, r, cfg)
 }
 
-func (s *Service) handleReroll(ctx context.Context, msg *telegram.Message) error {
-	last, ok := s.getFeedbackQuery(msg.Chat.ID, msg.MessageID)
+func (s *Service) handleReroll(ctx context.Context, msg *tele.Message) error {
+	last, ok := s.getFeedbackQuery(msg.Chat.ID, int64(msg.ID))
 	if !ok {
 		last, ok = s.getLastQuery(msg.Chat.ID)
 	}
@@ -490,7 +476,7 @@ func (s *Service) handleReroll(ctx context.Context, msg *telegram.Message) error
 	return s.executePickAndReply(ctx, msg, last, s.currentConfig())
 }
 
-func (s *Service) executePickAndReply(ctx context.Context, msg *telegram.Message, r config.ResolvedPreset, cfg *config.Config) error {
+func (s *Service) executePickAndReply(ctx context.Context, msg *tele.Message, r config.ResolvedPreset, cfg *config.Config) error {
 	eff := applySettings(r, s.settings.Get())
 	runCtx, cancel := context.WithTimeout(ctx, pickTimeout)
 	defer cancel()
@@ -529,7 +515,7 @@ func isRefinementText(text string) bool {
 	return true
 }
 
-func (s *Service) handleRefinement(ctx context.Context, msg *telegram.Message) error {
+func (s *Service) handleRefinement(ctx context.Context, msg *tele.Message) error {
 	last, ok := s.getLastQuery(msg.Chat.ID)
 	if !ok {
 		return s.reply(ctx, msg, s.t("service.no_last_query"))
@@ -546,7 +532,7 @@ func (s *Service) handleRefinement(ctx context.Context, msg *telegram.Message) e
 	return s.executePickAndReply(ctx, msg, r, s.currentConfig())
 }
 
-func (s *Service) handleSave(ctx context.Context, msg *telegram.Message, args []string) error {
+func (s *Service) handleSave(ctx context.Context, msg *tele.Message, args []string) error {
 	if len(args) > 1 {
 		return s.reply(ctx, msg, s.t("service.save_usage"))
 	}
@@ -837,7 +823,7 @@ func tooBigFileError(kind string, size int64) error {
 	if size > 0 {
 		desc = fmt.Sprintf("Bad Request: file of size %d bytes is too big for a %s; the maximum size is %d bytes", size, target, maxSize)
 	}
-	return &telegram.APIError{Code: 400, Description: desc}
+	return tele.NewError(400, desc)
 }
 
 func isTimeoutErr(err error) bool {
@@ -990,9 +976,13 @@ func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Ar
 		if start == 0 && withCaption {
 			chunkCaption = capText
 		}
-		items := make([]telegram.AlbumItem, len(chunk))
+		album := make(tele.Album, len(chunk))
 		for i, dp := range chunk {
-			items[i] = telegram.AlbumItem{Kind: kind, FilePath: dp.path, FileName: dp.fileName}
+			if docMode {
+				album[i] = &tele.Document{File: tele.FromDisk(dp.path), FileName: dp.fileName}
+			} else {
+				album[i] = &tele.Photo{File: tele.FromDisk(dp.path)}
+			}
 		}
 		s.log.Info("sending artwork content", "artwork_id", art.ID, "kind", kind, "items", len(chunk), "first_chunk", start == 0)
 		var msgID int64
@@ -1001,20 +991,20 @@ func (s *Service) sendDownloaded(ctx context.Context, chatID int64, art model.Ar
 			if docMode {
 				chunkErr = retryOnce(func() error {
 					var e error
-					msgID, e = s.msg.SendDocument(ctx, chatID, chunk[0].path, chunk[0].fileName, chunkCaption, replyTo)
+					msgID, e = s.sendDocument(ctx, chatID, chunk[0].path, chunk[0].fileName, chunkCaption, replyTo)
 					return e
 				})
 			} else {
 				chunkErr = retryOnce(func() error {
 					var e error
-					msgID, e = s.msg.SendPhoto(ctx, chatID, chunk[0].path, chunkCaption, replyTo)
+					msgID, e = s.sendPhoto(ctx, chatID, chunk[0].path, chunkCaption, replyTo)
 					return e
 				})
 			}
 		} else {
 			chunkErr = retryOnce(func() error {
 				var e error
-				msgID, e = s.msg.SendAlbum(ctx, chatID, items, chunkCaption, replyTo)
+				msgID, e = s.sendAlbum(ctx, chatID, album, chunkCaption, replyTo)
 				return e
 			})
 		}
@@ -1158,7 +1148,7 @@ func (s *Service) sendFeedback(ctx context.Context, chatID, replyTo int64, r con
 	if approve {
 		token = s.registerPendingPublish(chatID, art, r, body, d.pages)
 	}
-	msgID, err := s.msg.SendRichMessage(ctx, chatID, renderFeedbackWithStatus(lang, body, "", token, art.URL, false), replyTo, "")
+	msgID, err := s.sendRichMessage(ctx, chatID, renderFeedbackWithStatus(lang, body, "", token, art.URL, false), replyTo, nil)
 	if err != nil {
 		s.log.Error("failed to send feedback", "artwork_id", art.ID, "err", err)
 		return

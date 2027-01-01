@@ -18,7 +18,7 @@ const (
 // sendPresetsPanel sends the rich /presets card with inline action buttons.
 func (s *Service) sendPresetsPanel(ctx context.Context, chatID, replyTo int64, note string) error {
 	cfg := s.currentConfig()
-	_, err := s.msg.SendRichMessage(ctx, chatID, s.presetsPanelHTML(cfg, note), replyTo, "")
+	_, err := s.sendRichMessage(ctx, chatID, s.presetsPanelHTML(cfg, note), replyTo, nil)
 	return err
 }
 
@@ -87,7 +87,7 @@ func (s *Service) presetsPanelHTML(cfg *config.Config, note string) string {
 func (s *Service) handlePresetCallback(ctx context.Context, chatID, msgID int64, data string) error {
 	if data == presetCancelCallback {
 		s.clearPending(chatID)
-		return s.msg.SendMessage(ctx, chatID, s.t("common.cancelled"), msgID)
+		return s.sendMessage(ctx, chatID, s.t("common.cancelled"), msgID)
 	}
 	parts := strings.Split(data, ":")
 	if len(parts) != 3 {
@@ -107,12 +107,12 @@ func (s *Service) handlePresetCallback(ctx context.Context, chatID, msgID int64,
 		s.setRenamePending(chatID, p.Name)
 		html := fmt.Sprintf("<p>%s <tg-button type=\"callback_data\" data=\"%s\">%s</tg-button></p>",
 			s.tf("preset.rename_prompt", map[string]any{"Name": escapeHTML(p.Name)}), presetCancelCallback, escapeHTML(s.t("common.cancel")))
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, html, "")
+		return s.editRichMessage(ctx, chatID, msgID, html, nil)
 	case "sched":
 		s.setSchedulePending(chatID, p.Name)
 		html := fmt.Sprintf("<p>%s <tg-button type=\"callback_data\" data=\"%s\">%s</tg-button></p>",
 			s.tf("preset.schedule_prompt", map[string]any{"Name": escapeHTML(p.Name)}), presetCancelCallback, escapeHTML(s.t("common.cancel")))
-		return s.msg.EditRichMessageText(ctx, chatID, msgID, html, "")
+		return s.editRichMessage(ctx, chatID, msgID, html, nil)
 	case "del":
 		s.clearPending(chatID)
 		note := s.tf("preset.deleted", map[string]any{"Name": escapeHTML(p.Name)})
