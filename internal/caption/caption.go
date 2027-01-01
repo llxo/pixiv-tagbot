@@ -2,10 +2,11 @@ package caption
 
 import (
 	"html"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	xhtml "golang.org/x/net/html"
 
 	"pixiv-tagbot/internal/l10n"
 	"pixiv-tagbot/internal/model"
@@ -21,8 +22,6 @@ const MaxLength = 1024
 
 // MaxHashtags is how many tags {hashtags} expands to.
 const MaxHashtags = 5
-
-var tagRe = regexp.MustCompile(`</?([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?>`)
 
 func formatHashtags(a model.Artwork) string {
 	out := make([]string, 0, MaxHashtags)
@@ -104,67 +103,100 @@ func TruncateHTML(s string, maxRunes int) string {
 	if maxRunes <= 1 {
 		return "…"
 	}
-	runes := []rune(s)
-	n := maxRunes - 1
-	for n > 0 {
-		cut := string(runes[:n])
-		cut = trimIncomplete(cut)
-		tail := closeOpenTags(cut) + "…"
-		total := utf8.RuneCountInString(cut) + utf8.RuneCountInString(tail)
-		if total <= maxRunes {
-			return cut + tail
-		}
-		n -= total - maxRunes
+	type token struct {
+		kind xhtml.TokenType
+		raw  string
+		tag  string
 	}
-	return "…"
-}
-
-// trimIncomplete removes an unterminated tag or entity at the end of cut.
-func trimIncomplete(cut string) string {
+	var tokens []token
+	z := xhtml.NewTokenizer(strings.NewReader(s))
 	for {
-		changed := false
-		if lt := strings.LastIndex(cut, "<"); lt > strings.LastIndex(cut, ">") {
-			cut = cut[:lt]
-			changed = true
+		tt := z.Next()
+		if tt == xhtml.ErrorToken {
+			break
 		}
-		if amp := strings.LastIndex(cut, "&"); amp > strings.LastIndex(cut, ";") && len(cut)-amp <= 10 {
-			cut = cut[:amp]
-			changed = true
+		raw := string(z.Raw())
+		tok := token{kind: tt, raw: raw}
+		if tt == xhtml.StartTagToken || tt == xhtml.EndTagToken || tt == xhtml.SelfClosingTagToken {
+			tok.tag = strings.ToLower(z.Token().Data)
 		}
-		if !changed {
-			return cut
-		}
+		tokens = append(tokens, tok)
 	}
-}
 
-// closeOpenTags returns closing tags for any HTML tags left open in s.
-func closeOpenTags(s string) string {
-	var stack []string
-	for _, loc := range tagRe.FindAllStringSubmatchIndex(s, -1) {
-		full := s[loc[0]:loc[1]]
-		name := strings.ToLower(s[loc[2]:loc[3]])
-		if strings.HasPrefix(full, "</") {
-			for i := len(stack) - 1; i >= 0; i-- {
-				if stack[i] == name {
-					stack = stack[:i]
+	closingRunes := func(stack []string) int {
+		n := 0
+		for _, tag := range stack {
+			n += len("</") + len(tag) + 1
+		}
+		return n
+	}
+	applyStack := func(stack []string, t token) []string {
+		next := append([]string(nil), stack...)
+		switch t.kind {
+		case xhtml.StartTagToken:
+			if isVoidElement(t.tag) {
+				return next
+			}
+			next = append(next, t.tag)
+		case xhtml.EndTagToken:
+			for i := len(next) - 1; i >= 0; i-- {
+				if next[i] == t.tag {
+					next = next[:i]
 					break
 				}
 			}
+		}
+		return next
+	}
+
+	var b strings.Builder
+	stack := make([]string, 0, 4)
+	curRunes := 0
+	for _, t := range tokens {
+		nextStack := applyStack(stack, t)
+		tokenRunes := utf8.RuneCountInString(t.raw)
+		if curRunes+tokenRunes+closingRunes(nextStack)+1 <= maxRunes {
+			b.WriteString(t.raw)
+			curRunes += tokenRunes
+			stack = nextStack
 			continue
 		}
-		if strings.HasSuffix(full, "/>") {
-			continue
+		if t.kind == xhtml.TextToken {
+			available := maxRunes - curRunes - closingRunes(stack) - 1
+			if available > 0 {
+				runes := []rune(t.raw)
+				if len(runes) > available {
+					runes = runes[:available]
+				}
+				b.WriteString(trimIncompleteEntity(string(runes)))
+			}
 		}
-		stack = append(stack, name)
+		break
 	}
-	if len(stack) == 0 {
-		return ""
-	}
-	var sb strings.Builder
 	for i := len(stack) - 1; i >= 0; i-- {
-		sb.WriteString("</")
-		sb.WriteString(stack[i])
-		sb.WriteString(">")
+		b.WriteString("</")
+		b.WriteString(stack[i])
+		b.WriteString(">")
 	}
-	return sb.String()
+	b.WriteString("…")
+	return b.String()
+}
+
+var voidElements = map[string]struct{}{
+	"area": {}, "base": {}, "br": {}, "col": {}, "embed": {}, "hr": {},
+	"img": {}, "input": {}, "link": {}, "meta": {}, "param": {}, "source": {},
+	"track": {}, "wbr": {},
+}
+
+func isVoidElement(tag string) bool {
+	_, ok := voidElements[tag]
+	return ok
+}
+
+// trimIncompleteEntity removes an unterminated HTML entity at the end of cut.
+func trimIncompleteEntity(cut string) string {
+	if amp := strings.LastIndexByte(cut, '&'); amp > strings.LastIndexByte(cut, ';') && len(cut)-amp <= 10 {
+		return cut[:amp]
+	}
+	return cut
 }
