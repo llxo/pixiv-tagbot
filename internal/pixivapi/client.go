@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/txperl/pixivgo"
+	"golang.org/x/time/rate"
 
 	"pixiv-tagbot/internal/model"
 )
@@ -55,7 +56,7 @@ type Client struct {
 	expiresAt    time.Time
 
 	paceMu        sync.Mutex
-	lastCall      time.Time
+	limiter       *rate.Limiter
 	cooldownUntil time.Time
 	interval      time.Duration
 	now           func() time.Time
@@ -215,22 +216,35 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 func (c *Client) acquire(ctx context.Context) error {
 	c.paceMu.Lock()
 	defer c.paceMu.Unlock()
-	now := c.now()
-	target := now
-	if !c.lastCall.IsZero() {
-		if next := c.lastCall.Add(c.interval); next.After(target) {
-			target = next
+	if c.limiter == nil {
+		interval := c.interval
+		if interval <= 0 {
+			interval = DefaultInterval
 		}
+		c.limiter = rate.NewLimiter(rate.Every(interval), 1)
 	}
-	if c.cooldownUntil.After(target) {
-		target = c.cooldownUntil
+	now := c.now()
+	reservation := c.limiter.ReserveN(now, 1)
+	if !reservation.OK() {
+		return errors.New("rate limiter cannot reserve request")
 	}
-	if wait := target.Sub(now); wait > 0 {
+	wait := reservation.DelayFrom(now)
+	if wait < 0 {
+		wait = 0
+	}
+	if c.cooldownUntil.After(now.Add(wait)) {
+		reservation.CancelAt(now)
+		reservation = nil
+		wait = c.cooldownUntil.Sub(now)
+	}
+	if wait > 0 {
 		if err := c.sleep(ctx, wait); err != nil {
+			if reservation != nil {
+				reservation.CancelAt(now)
+			}
 			return err
 		}
 	}
-	c.lastCall = c.now()
 	return nil
 }
 
